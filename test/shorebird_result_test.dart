@@ -43,6 +43,14 @@ void main() {
     );
   });
 
+  test('a command that exits 0 without an envelope succeeded, as init does',
+      () {
+    expect(
+      ShorebirdResult.parse('', exitCode: 0, stderr: 'Initialized!'),
+      isA<ShorebirdSuccess>(),
+    );
+  });
+
   test('compares CLI versions', () {
     expect(isAtLeast('1.6.140', '1.6.139'), isTrue);
     expect(isAtLeast('1.6.139', '1.6.139'), isTrue);

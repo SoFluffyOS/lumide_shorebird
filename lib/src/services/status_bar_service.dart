@@ -22,6 +22,9 @@ class StatusSnapshot {
 
   /// The status bar's text: whether the code can ship as a patch.
   String get text {
+    if (!project.isInitialized) {
+      return '';
+    }
     if (!installed) {
       return 'Install Shorebird';
     }
@@ -42,8 +45,12 @@ class StatusSnapshot {
       project.name,
       if (flavor case final flavor?) flavor,
     ].join(' · ');
+    if (!project.isInitialized) {
+      return 'Shorebird code push for ${project.name}: ship Dart fixes '
+          'without a store review. Click to get started.';
+    }
     if (!installed) {
-      return 'Shorebird is not installed. Click to see how.';
+      return "Shorebird isn't installed. Click to get started.";
     }
     if (account == null) {
       return 'Shorebird · $app\nSign in to release and patch.';

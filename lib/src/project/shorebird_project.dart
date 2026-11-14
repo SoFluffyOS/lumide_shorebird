@@ -35,6 +35,20 @@ class ShorebirdProject {
           if (io.Directory(p.join(root, platform)).existsSync()) platform,
       ];
 
+  /// Whether [root] is a Flutter app Shorebird can be set up in: a Flutter
+  /// pubspec, `lib/main.dart`, and an Android or iOS folder.
+  static bool isFlutterApp(String root) {
+    final pubspec = io.File(p.join(root, 'pubspec.yaml'));
+    if (!pubspec.existsSync() ||
+        !io.File(p.join(root, 'lib', 'main.dart')).existsSync()) {
+      return false;
+    }
+    final hasMobile = ['android', 'ios'].any(
+      (platform) => io.Directory(p.join(root, platform)).existsSync(),
+    );
+    return hasMobile && Pubspec.parse(pubspec.readAsStringSync()).isFlutter;
+  }
+
   /// Reads `shorebird.yaml` and `pubspec.yaml` again.
   void reload() {
     yaml = switch (_read(yamlPath)) {

@@ -1,0 +1,34 @@
+{
+  "Shorebird: download a patch": {
+    "prefix": "shorebirdUpdate",
+    "description": "Check the track for a new patch and download it. It runs from the app's next start.",
+    "body": [
+      "final updater = ShorebirdUpdater();",
+      "final status = await updater.checkForUpdate(track: UpdateTrack.${1|stable,beta,staging|});",
+      "if (status == UpdateStatus.outdated) {",
+      "  try {",
+      "    await updater.update(track: UpdateTrack.$1);",
+      "  } on UpdateException catch (error) {",
+      "    ${0:debugPrint('Shorebird update failed: \\${error.message}');}",
+      "  }",
+      "}"
+    ]
+  },
+  "Shorebird: restart needed": {
+    "prefix": "shorebirdRestartRequired",
+    "description": "Whether a downloaded patch waits for the app's next start.",
+    "body": [
+      "final updater = ShorebirdUpdater();",
+      "final current = await updater.readCurrentPatch();",
+      "final next = await updater.readNextPatch();",
+      "final ${1:restartRequired} = next != null && next.number != current?.number;$0"
+    ]
+  },
+  "Shorebird: current patch number": {
+    "prefix": "shorebirdPatchNumber",
+    "description": "The number of the patch the app runs, or null without one.",
+    "body": [
+      "final ${1:patchNumber} = (await ShorebirdUpdater().readCurrentPatch())?.number;$0"
+    ]
+  }
+}

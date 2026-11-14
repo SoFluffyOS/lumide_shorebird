@@ -22,12 +22,15 @@ class ShorebirdRunner {
   Future<LumideOutputChannel> output() async =>
       _output ??= await _context.window.createOutputChannel('Shorebird');
 
-  /// Runs `shorebird <arguments>` in [project], titled [title], then lets
-  /// the project's own Flutter set up its packages again.
+  /// Runs `shorebird <arguments>` in [project], titled [title]. After a
+  /// build ([build]), lets the project's own Flutter set up its packages
+  /// again. [onOutput] sees the CLI's output as it comes.
   Future<ShorebirdResult> run(
     ShorebirdProject project, {
     required String title,
     required List<String> arguments,
+    bool build = true,
+    void Function(String text)? onOutput,
   }) async {
     if (!_busy.add(project.root)) {
       return const ShorebirdFailure(
@@ -45,9 +48,12 @@ class ShorebirdRunner {
       final result = await _context.window.withProgress(
         title: title,
         cancellable: true,
-        task: (progress) => _run(project, arguments, channel, progress),
+        task: (progress) =>
+            _run(project, arguments, channel, progress, onOutput),
       );
-      await _restorePackages(project, channel);
+      if (build) {
+        await _restorePackages(project, channel);
+      }
       return result;
     } finally {
       _busy.remove(project.root);
@@ -59,6 +65,7 @@ class ShorebirdRunner {
     List<String> arguments,
     LumideOutputChannel channel,
     LumideProgress progress,
+    void Function(String text)? onOutput,
   ) async {
     var lastReport = DateTime.fromMillisecondsSinceEpoch(0);
     final process = await _cli.start(
@@ -67,6 +74,7 @@ class ShorebirdRunner {
       onOutput: (text) {
         final clean = stripAnsi(text).replaceAll('\r', '\n');
         unawaited(channel.append(clean));
+        onOutput?.call(clean);
 
         final now = DateTime.now();
         final line = clean

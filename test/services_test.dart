@@ -175,6 +175,42 @@ void main() {
     });
   });
 
+  group('apps to set up', () {
+    late ScratchProject folder;
+
+    setUp(() async => folder = await ScratchProject.create(git: false));
+    tearDown(() => folder.dispose());
+
+    test('a Flutter app is one, a Dart package is not', () {
+      folder
+        ..write('app/pubspec.yaml',
+            'name: app\ndependencies:\n  flutter:\n    sdk: flutter\n')
+        ..write('app/lib/main.dart', 'void main() {}\n')
+        ..write('app/android/build.gradle', '')
+        ..write('pkg/pubspec.yaml', 'name: pkg\n')
+        ..write('pkg/lib/main.dart', 'void main() {}\n');
+
+      expect(ShorebirdProject.isFlutterApp('${folder.root}/app'), isTrue);
+      expect(ShorebirdProject.isFlutterApp('${folder.root}/pkg'), isFalse);
+    });
+
+    test('the status bar invites to get started, with no text', () {
+      folder
+        ..write('pubspec.yaml', 'name: corner\n')
+        ..write('lib/main.dart', '');
+      final snapshot = StatusSnapshot(
+        project: ShorebirdProject(folder.root),
+        installed: false,
+        account: null,
+        flavor: null,
+        patchability: const Patchability(),
+      );
+
+      expect(snapshot.text, '');
+      expect(snapshot.tooltip, contains('Click to get started'));
+    });
+  });
+
   group('terminal', () {
     test('quotes what needs quoting', () {
       expect(

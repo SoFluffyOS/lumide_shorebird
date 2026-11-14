@@ -8,6 +8,7 @@ void main() => ShorebirdPlugin().run();
 /// problems on the files they're about, and release, patch and preview.
 class ShorebirdPlugin extends LumidePlugin {
   ShorebirdController? _controller;
+  SetupFlows? _setup;
 
   @override
   Future<void> onActivate(LumideContext context) async {
@@ -22,8 +23,14 @@ class ShorebirdPlugin extends LumidePlugin {
 
     final releases = ReleaseFlows(controller);
     final projects = ProjectFlows(controller);
+    final setup = SetupFlows(controller);
+    _setup = setup;
+    ProjectTemplate(controller, setup).register();
     final callbacks = <String, Future<void> Function([Map<String, dynamic>?])>{
       cmdMenu: projects.menu,
+      cmdGetStarted: setup.getStarted,
+      cmdInstall: ([_]) => setup.install(),
+      cmdAddUpdater: ([_]) => setup.addUpdater(),
       cmdRelease: ([_]) => releases.release(),
       cmdPatch: ([_]) => releases.patch(),
       cmdCheckPatch: ([_]) => releases.checkPatch(),
@@ -33,8 +40,8 @@ class ShorebirdPlugin extends LumidePlugin {
       cmdChooseFlavor: ([_]) => projects.chooseFlavor(),
       cmdDoctor: ([_]) => projects.doctor(),
       cmdDoctorFix: ([_]) => projects.doctorFix(),
-      cmdInit: ([_]) => projects.init(),
-      cmdLogin: ([_]) => controller.logIn(),
+      cmdInit: ([_]) => setup.init(),
+      cmdLogin: ([_]) => setup.logIn(),
       cmdLogout: ([_]) => projects.logOut(),
       cmdOpenConsole: ([_]) => projects.openConsole(),
     };
@@ -56,6 +63,7 @@ class ShorebirdPlugin extends LumidePlugin {
 
   @override
   Future<void> onDeactivate() async {
+    _setup?.dispose();
     await _controller?.dispose();
   }
 }

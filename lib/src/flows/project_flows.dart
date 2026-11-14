@@ -56,6 +56,17 @@ class ProjectFlows {
       );
       return;
     }
+    if (platforms.single == 'ios') {
+      final ready = await _window.showConfirmDialog(
+        'Preview on iOS needs a real iPhone or iPad, plugged in or on the '
+        'same network, and a release signed for development or ad hoc that '
+        'includes it. The Simulator never gets patches.\n\nContinue?',
+        title: pluginName,
+      );
+      if (!ready) {
+        return;
+      }
+    }
     final track = await _pickers.track(placeholder: 'With the patch on');
     if (track == null) {
       return;
@@ -309,14 +320,6 @@ class ProjectFlows {
     }
   }
 
-  Future<void> init() async {
-    final project = await _controller.pickProject(initialized: false);
-    if (project == null || !await _controller.ensureReady()) {
-      return;
-    }
-    await _terminal(project, 'Shorebird', ['init']);
-  }
-
   Future<void> doctor() async {
     final project = await _controller.pickProject();
     if (project == null) {
@@ -372,9 +375,15 @@ class ProjectFlows {
       {'x': final num x, 'y': final num y} => {'x': x.toInt(), 'y': y.toInt()},
       _ => null,
     };
-    if (_controller.cli.executable == null &&
-        await _controller.cli.locate() == null) {
-      await _controller.ensureReady(needsAccount: false);
+    final installed = _controller.cli.executable != null ||
+        await _controller.cli.locate() != null;
+    if (!installed ||
+        _controller.account == null ||
+        !(project?.isInitialized ?? false)) {
+      await _controller.context.commands.executeCommand(
+        cmdGetStarted,
+        {if (position != null) 'position': position},
+      );
       return;
     }
 
@@ -402,9 +411,7 @@ class ProjectFlows {
     final items = [
       QuickPickItem(label: header, enabled: false),
       separator,
-      if (project == null)
-        item('Set Up Shorebird…', cmdInit, 'package-plus')
-      else ...[
+      if (project != null) ...[
         item('Patch…', cmdPatch, 'upload'),
         item('Check Patch…', cmdCheckPatch, 'shield-check',
             description: 'Dry run, nothing published'),
@@ -424,6 +431,8 @@ class ProjectFlows {
         _ => item('Log Out', cmdLogout, 'log-out'),
       },
       item('Open Console', cmdOpenConsole, 'external-link'),
+      item('Get Started', cmdGetStarted, 'book-open',
+          description: 'Steps and how code push works'),
     ];
 
     final picked = await _window.showQuickPick(

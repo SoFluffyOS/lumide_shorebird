@@ -7,9 +7,9 @@ sealed class ShorebirdResult {
   /// The CLI's version, from the envelope's `meta`.
   final String? cliVersion;
 
-  /// Reads the envelope from [stdout]. Without one, the run failed before
-  /// the CLI could answer (not installed, a crash): the last line of
-  /// [stderr] says why.
+  /// Reads the envelope from [stdout]. Without one, a run that exited 0
+  /// succeeded, and any other failed before the CLI could answer (not
+  /// installed, a crash): the last line of [stderr] says why.
   static ShorebirdResult parse(
     String stdout, {
     required int exitCode,
@@ -19,6 +19,11 @@ sealed class ShorebirdResult {
       if (_envelope(line) case final envelope?) {
         return envelope;
       }
+    }
+
+    // Some commands, such as init, print no envelope when they succeed.
+    if (exitCode == 0) {
+      return const ShorebirdSuccess({});
     }
 
     final reason = const LineSplitter()

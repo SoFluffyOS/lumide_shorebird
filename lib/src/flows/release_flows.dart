@@ -63,6 +63,9 @@ class ReleaseFlows {
         'Builds with ${flutter.label}.',
         'Shorebird builds the app and uploads the release. Ship the build it '
             'makes to the stores: patches only reach that build.',
+        if (platforms.contains('ios'))
+          'Distributing from Xcode? Uncheck "Manage Version and Build '
+              'Number", or patches won\'t find this release.',
       ].join('\n\n'),
       title: pluginName,
     );
@@ -192,6 +195,7 @@ class ReleaseFlows {
 
     switch (result) {
       case ShorebirdSuccess(:final data):
+        await _controller.store.setFlag(project.root, flagPatched);
         final numbers = {
           for (final patch in switch (data['patches']) {
             final List patches => patches,
@@ -207,8 +211,10 @@ class ReleaseFlows {
           '$which for release ${release.version} is on $track. '
           '${switch (track) {
             'staging' => 'Try it with Shorebird: Preview Release on the '
-                'staging track, then promote it from the console.',
-            _ => 'Devices get it the next time the app starts.',
+                'staging track, close and reopen the app twice, then '
+                'promote it from the console.',
+            _ => 'Devices download it the next time the app starts, and run '
+                'it from the start after.',
           }}',
         );
       case final ShorebirdFailure failure:

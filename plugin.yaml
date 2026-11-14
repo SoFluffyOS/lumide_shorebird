@@ -1,11 +1,15 @@
 id: lumide_shorebird
 name: 'Shorebird'
-description: 'Shorebird code push for Lumide IDE: see whether your change can ship as a patch, then release, patch and preview from the editor.'
+description: 'Shorebird code push for Lumide IDE: get set up step by step, see whether your change can ship as a patch, then release, patch and preview from the editor.'
 entry_point: 'bin/main.dart'
 
 activation_events:
   - 'workspaceContains:shorebird.yaml'
   - 'workspaceContains:**/shorebird.yaml'
+  - 'workspaceContains:pubspec.yaml'
+  - 'onProjectTemplate:shorebird.app'
+  - 'onCommand:shorebird.getStarted'
+  - 'onCommand:shorebird.install'
   - 'onCommand:shorebird.init'
   - 'onCommand:shorebird.login'
 
@@ -30,9 +34,50 @@ configuration:
     description: 'Run shorebird doctor when AndroidManifest.xml, the Xcode project, entitlements, Gradle files or shorebird.yaml are saved, and show its issues in Problems.'
 
 contributes:
+  projectTemplates:
+    - id: shorebird.app
+      name: App with Shorebird
+      description: The counter app, set up for code push
+      group: Flutter
+      nameHint: my_app
+      namePattern: '^[a-z]([a-z0-9_]*[a-z0-9])?$'
+      nameRule: Use lowercase letters, digits and underscores, starting with a letter, like my_app.
+      packageName: true
+      fields:
+        - id: platforms
+          type: multiSelect
+          label: Platforms
+          options:
+            - { value: android, label: Android }
+            - { value: ios, label: iOS }
+            - { value: macos, label: macOS }
+            - { value: windows, label: Windows }
+            - { value: linux, label: Linux }
+          default: [android, ios]
+          required: true
+        - id: org
+          type: text
+          label: Organization
+          description: Reverse domain notation, like com.example.
+          default: com.example
+          pattern: '^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$'
+          remember: true
+          note: Part of the app's bundle ID and package name, which can't change once it's in a store.
+  snippets:
+    - language: dart
+      path: snippets/shorebird_code_push.json
   commands:
     - id: shorebird.menu
       title: 'Shorebird: Menu'
+      category: 'Shorebird'
+    - id: shorebird.getStarted
+      title: 'Shorebird: Get Started'
+      category: 'Shorebird'
+    - id: shorebird.install
+      title: 'Shorebird: Install'
+      category: 'Shorebird'
+    - id: shorebird.addUpdater
+      title: 'Shorebird: Check for Patches in the App'
       category: 'Shorebird'
     - id: shorebird.release
       title: 'Shorebird: Release'

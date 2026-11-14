@@ -65,6 +65,26 @@ class BaselineStore {
     await _write();
   }
 
+  /// Whether [flag] is set for [projectRoot], such as a tip already shown.
+  bool flag(String projectRoot, String flag) =>
+      switch (_projects[projectRoot]?['flags']) {
+        final List flags => flags.contains(flag),
+        _ => false,
+      };
+
+  Future<void> setFlag(String projectRoot, String flag) async {
+    final project = _projects.putIfAbsent(projectRoot, () => {});
+    final flags = switch (project['flags']) {
+      final List flags => flags,
+      _ => project['flags'] = <dynamic>[],
+    };
+    if (flags.contains(flag)) {
+      return;
+    }
+    flags.add(flag);
+    await _write();
+  }
+
   void _load() {
     final file = io.File(path);
     if (!file.existsSync()) {

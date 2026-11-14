@@ -9,7 +9,6 @@ import 'package:lumide_shorebird/src/cli/shorebird_result.dart';
 import 'package:lumide_shorebird/src/constants.dart';
 import 'package:lumide_shorebird/src/doctor/doctor_report.dart';
 import 'package:lumide_shorebird/src/fingerprint/fingerprint_reader.dart';
-import 'package:lumide_shorebird/src/project/pubspec.dart';
 import 'package:lumide_shorebird/src/project/shorebird_project.dart';
 import 'package:lumide_shorebird/src/services/flutter_version.dart';
 import 'package:lumide_shorebird/src/services/patchability_service.dart';
@@ -82,6 +81,7 @@ class ShorebirdController {
           .onDidChangeWorkspaceFolders((_) => unawaited(discover())),
       context.workspace
           .onDidChangeConfiguration((_) => unawaited(loadSettings())),
+      context.launch.onDidStart(_onLaunchStarted),
       context.window.onDidChangeFocus((focused) {
         if (focused) {
           unawaited(refreshAccount());
@@ -107,18 +107,25 @@ class ShorebirdController {
         await context.workspace.getConfiguration(settingDoctorOnSave) != false;
   }
 
-  /// Finds the workspace's Shorebird projects.
+  /// Finds the workspace's Shorebird projects, and its Flutter apps without
+  /// Shorebird yet, to set it up in.
   Future<void> discover() async {
     final found = <String, ShorebirdProject>{};
-    for (final uri in await context.workspace.findFiles('**/shorebird.yaml')) {
+    Future<void> add(String uri) async {
       final path = Uri.parse(uri).toFilePath();
-      final parts = p.split(path);
-      if (parts.any(_generatedFolders.contains)) {
-        continue;
+      if (p.split(path).any(_generatedFolders.contains)) {
+        return;
       }
       final root = p.dirname(path);
-      if (!io.File(p.join(root, 'pubspec.yaml')).existsSync()) {
-        continue;
+      if (found.containsKey(root)) {
+        return;
+      }
+      final hasShorebird = io.File(p.join(root, 'shorebird.yaml')).existsSync();
+      if (!hasShorebird && !ShorebirdProject.isFlutterApp(root)) {
+        return;
+      }
+      if (hasShorebird && !io.File(p.join(root, 'pubspec.yaml')).existsSync()) {
+        return;
       }
       final folder = await context.workspace.getWorkspaceFolder(uri);
       found[root] = projects[root] ??
@@ -131,6 +138,17 @@ class ShorebirdController {
           );
     }
 
+    for (final uri in await context.workspace.findFiles('**/shorebird.yaml')) {
+      await add(uri);
+    }
+    final pubspecs = await context.workspace.findFiles(
+      '**/pubspec.yaml',
+      maxResults: 200,
+    );
+    for (final uri in pubspecs) {
+      await add(uri);
+    }
+
     for (final gone in projects.keys.toSet().difference(found.keys.toSet())) {
       await _clearProject(gone);
     }
@@ -139,7 +157,10 @@ class ShorebirdController {
       ..addAll(found);
 
     if (active == null || !projects.containsKey(active?.root)) {
-      active = projects.values.firstOrNull;
+      active = projects.values
+              .where((project) => project.isInitialized)
+              .firstOrNull ??
+          projects.values.firstOrNull;
     }
     await updateStatus();
   }
@@ -190,6 +211,10 @@ class ShorebirdController {
       await statusBar.hide();
       return;
     }
+    if (!project.isInitialized && store.flag(project.root, flagDismissed)) {
+      await statusBar.hide();
+      return;
+    }
     await statusBar.show(
       StatusSnapshot(
         project: project,
@@ -201,24 +226,42 @@ class ShorebirdController {
     );
   }
 
-  /// The active project, or the one the user picks when there are several.
-  /// Says so when the workspace has none.
+  /// The active project, or the one the user picks when there are several:
+  /// apps with Shorebird set up, or when [initialized] is false, apps
+  /// without it. Offers Get Started when there is none.
   Future<ShorebirdProject?> pickProject({bool initialized = true}) async {
-    final candidates = projects.values.toList();
+    final candidates = projects.values
+        .where((project) => project.isInitialized == initialized)
+        .toList();
     if (candidates.isEmpty) {
       if (!initialized) {
-        return _flutterAppToInit();
+        await context.window.showMessage(
+          switch (projects.isEmpty) {
+            true => 'Open a Flutter app to set up Shorebird.',
+            false => 'Shorebird is already set up in this workspace.',
+          },
+          title: pluginName,
+        );
+        return null;
       }
-      await context.window.showMessage(
-        'No Shorebird app in this workspace. Run Shorebird: Init in a '
-        'Flutter app first.',
+      final start = await context.window.showConfirmDialog(
+        switch (projects.isEmpty) {
+          true => 'No Flutter app with Shorebird in this workspace. Open a '
+              'Flutter app, then set it up with Shorebird: Get Started.',
+          false => "Shorebird isn't set up in this app yet. Set it up now?",
+        },
         title: pluginName,
-        type: MessageType.warning,
       );
+      if (start && projects.isNotEmpty) {
+        await context.commands.executeCommand(cmdGetStarted);
+      }
       return null;
     }
     if (candidates.length == 1) {
       return candidates.single;
+    }
+    if (candidates.any((project) => project.root == active?.root)) {
+      return active;
     }
 
     final picked = await context.window.showQuickPick(
@@ -227,11 +270,10 @@ class ShorebirdController {
           QuickPickItem(
             label: project.name,
             description: project.root,
-            picked: project.root == active?.root,
             payload: project.root,
           ),
       ],
-      placeholder: 'Shorebird app',
+      placeholder: 'Flutter app',
     );
     return projects[picked?.payload];
   }
@@ -239,12 +281,12 @@ class ShorebirdController {
   /// Checks Shorebird is installed and signed in, and offers to fix either.
   Future<bool> ensureReady({bool needsAccount = true}) async {
     if (cli.executable == null && await cli.locate() == null) {
-      final open = await context.window.showConfirmDialog(
-        'Shorebird is not installed. Open the install guide?',
+      final install = await context.window.showConfirmDialog(
+        "Shorebird isn't installed yet. Install it now?",
         title: pluginName,
       );
-      if (open) {
-        await context.window.openUrl(installUrl);
+      if (install) {
+        await context.commands.executeCommand(cmdInstall);
       }
       return false;
     }
@@ -257,27 +299,14 @@ class ShorebirdController {
       return true;
     }
     final login = await context.window.showConfirmDialog(
-      'Sign in to Shorebird first. Log in now?',
+      'Sign in to Shorebird first. New to Shorebird? You can create a free '
+      'account as you sign in.\n\nSign in now?',
       title: pluginName,
     );
     if (login) {
-      await logIn();
+      await context.commands.executeCommand(cmdLogin);
     }
     return false;
-  }
-
-  Future<void> logIn() async {
-    final executable = cli.executable ?? await cli.locate();
-    if (executable == null) {
-      await ensureReady(needsAccount: false);
-      return;
-    }
-    await terminal.run(
-      name: 'Shorebird',
-      executable: executable,
-      arguments: ['login'],
-      workingDirectory: active?.root ?? io.Directory.current.path,
-    );
   }
 
   /// Runs `shorebird doctor` for [project] and puts its issues on the
@@ -482,6 +511,39 @@ class ShorebirdController {
     }
   }
 
+  /// The first time a Flutter app with Shorebird runs from Lumide, says
+  /// that such runs never get patches, and how to try one.
+  void _onLaunchStarted(LumideLaunchEvent event) {
+    if (!event.providerId.contains('flutter') ||
+        event.kind == LumideLaunchKind.test) {
+      return;
+    }
+    final folder = event.workspaceFolder;
+    final project = projects.values
+        .where(
+          (project) =>
+              project.isInitialized &&
+              (folder == null ||
+                  p.equals(project.root, folder) ||
+                  p.isWithin(folder, project.root) ||
+                  p.isWithin(project.root, folder)),
+        )
+        .firstOrNull;
+    if (project == null || store.flag(project.root, flagDebugTip)) {
+      return;
+    }
+
+    unawaited(() async {
+      await store.setFlag(project.root, flagDebugTip);
+      await context.window.showMessage(
+        'Runs from Lumide never get Shorebird patches: only builds made by '
+        'Shorebird: Release do. To try a patch, publish it to staging, then '
+        'use Shorebird: Preview Release and reopen the app twice.',
+        title: pluginName,
+      );
+    }());
+  }
+
   void _onActiveDocument(String? uri) {
     if (uri == null || !uri.startsWith('file:')) {
       return;
@@ -494,42 +556,6 @@ class ShorebirdController {
         return;
       }
     }
-  }
-
-  /// A Flutter app at a workspace folder's root, for `shorebird init`.
-  Future<ShorebirdProject?> _flutterAppToInit() async {
-    final apps = <ShorebirdProject>[];
-    for (final folder in await context.workspace.getWorkspaceFolders()) {
-      final root = Uri.parse(folder.uri).toFilePath();
-      final pubspec = io.File(p.join(root, 'pubspec.yaml'));
-      if (!pubspec.existsSync() ||
-          !Pubspec.parse(pubspec.readAsStringSync()).isFlutter) {
-        continue;
-      }
-      apps.add(ShorebirdProject(root, workspaceFolder: root));
-    }
-    if (apps.isEmpty) {
-      await context.window.showMessage(
-        'Open a Flutter app to set up Shorebird.',
-        title: pluginName,
-        type: MessageType.warning,
-      );
-      return null;
-    }
-    if (apps.length == 1) {
-      return apps.single;
-    }
-    final picked = await context.window.showQuickPick(
-      [
-        for (final app in apps)
-          QuickPickItem(label: app.name, description: app.root, payload: app),
-      ],
-      placeholder: 'Flutter app to set up Shorebird in',
-    );
-    return switch (picked?.payload) {
-      final ShorebirdProject app => app,
-      _ => null,
-    };
   }
 
   Future<void> _clearProject(String root) async {
