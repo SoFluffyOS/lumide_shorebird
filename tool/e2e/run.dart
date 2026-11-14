@@ -1,7 +1,7 @@
 // End-to-end run of the plugin against the real Shorebird CLI, on a copy of
 // a Flutter app that `shorebird init` already set up.
 //
-//   dart run tool/e2e/run.dart <app> [--builds] [--flutter <sdk>]
+//   dart run tool/e2e/run.dart <app> [--builds [--only <name>]] [--flutter <sdk>]
 //
 // The copy goes to a temporary folder, so the app itself is never changed.
 // Without --builds, only what needs no build runs. With it, the copy is
@@ -95,6 +95,9 @@ List<LumideDiagnostic> diagnosticsOn(String collection, String path) =>
     diagnostics(collection)[Uri.file(file(path)).toString()] ?? const [];
 
 Future<void> scenario(String name, Future<void> Function() body) async {
+  if (buildsRunning && !wanted(name)) {
+    return;
+  }
   io.stdout.writeln('\n== $name');
   forget();
   final watch = Stopwatch()..start();
@@ -405,7 +408,13 @@ Future<void> main(List<String> args) async {
   });
 
   if (builds) {
+    final onlyIndex = args.indexOf('--only');
+    if (onlyIndex >= 0) {
+      only = args[onlyIndex + 1];
+    }
+    buildsRunning = true;
     await buildScenarios();
+    buildsRunning = false;
   }
 
   await scenario('deactivate', () async {
@@ -445,7 +454,32 @@ Future<void> previewScenario() async {
   check(sent.contains('--track staging'), 'the track');
 }
 
+/// Build scenarios to run: all, or those whose name contains `--only`.
+String? only;
+var buildsRunning = false;
+
+bool wanted(String name) => only == null || name.contains(only ?? '');
+
 Future<void> buildScenarios() async {
+  if (!wanted('release for Android')) {
+    buildsRunning = false;
+    await scenario('compare with the latest release', () async {
+      final (releases, _) = await controller.releases.list(
+        controller.active ?? ShorebirdProject(app),
+        refresh: true,
+      );
+      released = releases?.firstOrNull?.version ?? released;
+      context.window
+        ..onQuickPick = pick({
+          'Compare the code with release': released,
+          'was built from': 'The code as it is now',
+        })
+        ..onInput = (prompt, value) => released;
+      await context.commands.executeCommand(cmdCompare);
+      check(context.statusBar.text == 'Patchable', 'compared with $released');
+    });
+    buildsRunning = true;
+  }
   await scenario('release for Android (a real build)', () async {
     context.window
       ..onQuickPick = pick({'Release for': 'Android'})
@@ -498,7 +532,9 @@ Future<void> buildScenarios() async {
         'Patch release': released,
         'Publish the patch to': 'staging',
       })
-      ..onConfirm = (message) => message.startsWith('Patch release');
+      ..onConfirm = (message) =>
+          message.startsWith('Patch release') ||
+          message.contains('asks for Dart');
     await context.commands.executeCommand(cmdPatch);
     check(
       shownContains('for release $released is on staging', kind: 'message'),
@@ -523,7 +559,9 @@ Future<void> buildScenarios() async {
         'Patch release': released,
         'Publish the patch to': 'staging',
       })
-      ..onConfirm = (message) => message.startsWith('Patch release');
+      ..onConfirm = (message) =>
+          message.startsWith('Patch release') ||
+          message.contains('asks for Dart');
     await context.commands.executeCommand(cmdPatch);
     check(shownContains('is on staging', kind: 'message'),
         'Shorebird patches it: the build is the same');
@@ -538,7 +576,10 @@ Future<void> buildScenarios() async {
       (text) => text.replaceFirst(
         'class MainActivity : FlutterActivity()',
         'class MainActivity : FlutterActivity() {\n'
-            '    fun e2eNativeChange() = 42\n'
+            '    override fun onCreate(state: android.os.Bundle?) {\n'
+            '        super.onCreate(state)\n'
+            '        android.util.Log.d("e2e", "a native change")\n'
+            '    }\n'
             '}',
       ),
     );
@@ -554,7 +595,8 @@ Future<void> buildScenarios() async {
           askedAnyway = true;
           return false;
         }
-        return message.startsWith('Patch release');
+        return message.startsWith('Patch release') ||
+            message.contains('asks for Dart');
       };
     await context.commands.executeCommand(cmdPatch);
     check(shownContains('may not ship in a patch', kind: 'confirm'),
