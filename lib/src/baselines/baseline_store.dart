@@ -1,0 +1,93 @@
+import 'dart:convert';
+import 'dart:io' as io;
+
+import 'package:lumide_shorebird/src/baselines/baseline.dart';
+
+/// Each project's release baselines and chosen flavor, kept in the plugin's
+/// storage so they outlive the session.
+class BaselineStore {
+  BaselineStore(this.path) {
+    _load();
+  }
+
+  /// The JSON file.
+  final String path;
+
+  var _projects = <String, Map<String, dynamic>>{};
+
+  /// The baseline the code of [projectRoot] is compared with for [appId].
+  Baseline? active(String projectRoot, String appId) {
+    final project = _projects[projectRoot];
+    final version = switch (project?['active']) {
+      final Map active => active[appId] as String?,
+      _ => null,
+    };
+    if (version == null) {
+      return null;
+    }
+    return find(projectRoot, appId, version);
+  }
+
+  Baseline? find(String projectRoot, String appId, String version) =>
+      Baseline.fromJson(
+        switch (_projects[projectRoot]?['baselines']) {
+          final Map baselines => baselines['$appId@$version'],
+          _ => null,
+        },
+      );
+
+  /// Keeps [baseline], and compares the code with it from now on.
+  Future<void> save(String projectRoot, Baseline baseline) async {
+    final project = _projects.putIfAbsent(projectRoot, () => {});
+    final baselines = switch (project['baselines']) {
+      final Map<String, dynamic> baselines => baselines,
+      _ => project['baselines'] = <String, dynamic>{},
+    };
+    baselines['${baseline.appId}@${baseline.version}'] = baseline.toJson();
+    final active = switch (project['active']) {
+      final Map<String, dynamic> active => active,
+      _ => project['active'] = <String, dynamic>{},
+    };
+    active[baseline.appId] = baseline.version;
+    await _write();
+  }
+
+  /// The flavor picked for [projectRoot], if any.
+  String? flavor(String projectRoot) =>
+      _projects[projectRoot]?['flavor'] as String?;
+
+  Future<void> setFlavor(String projectRoot, String? flavor) async {
+    final project = _projects.putIfAbsent(projectRoot, () => {});
+    project.remove('flavor');
+    if (flavor != null) {
+      project['flavor'] = flavor;
+    }
+    await _write();
+  }
+
+  void _load() {
+    final file = io.File(path);
+    if (!file.existsSync()) {
+      return;
+    }
+    try {
+      if (jsonDecode(file.readAsStringSync())
+          case {'projects': final Map<String, dynamic> projects}) {
+        _projects = {
+          for (final MapEntry(:key, :value) in projects.entries)
+            if (value case final Map<String, dynamic> project) key: project,
+        };
+      }
+    } on FormatException {
+      _projects = {};
+    }
+  }
+
+  Future<void> _write() async {
+    final file = io.File(path);
+    await file.parent.create(recursive: true);
+    await file.writeAsString(
+      const JsonEncoder.withIndent('  ').convert({'projects': _projects}),
+    );
+  }
+}

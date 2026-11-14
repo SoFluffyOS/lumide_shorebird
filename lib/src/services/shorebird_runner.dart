@@ -1,0 +1,129 @@
+import 'dart:async';
+import 'dart:io' as io;
+
+import 'package:lumide_api/lumide_api.dart';
+import 'package:lumide_shorebird/src/cli/shorebird_cli.dart';
+import 'package:lumide_shorebird/src/cli/shorebird_result.dart';
+import 'package:lumide_shorebird/src/project/shorebird_project.dart';
+
+/// Runs Shorebird's long commands (release, patch, a dry run) with progress
+/// in the status bar and the CLI's output in a "Shorebird" output channel.
+class ShorebirdRunner {
+  ShorebirdRunner(this._context, this._cli);
+
+  final LumideContext _context;
+  final ShorebirdCli _cli;
+  LumideOutputChannel? _output;
+  final _busy = <String>{};
+
+  /// Whether a run is going in [project].
+  bool isBusy(ShorebirdProject project) => _busy.contains(project.root);
+
+  Future<LumideOutputChannel> output() async =>
+      _output ??= await _context.window.createOutputChannel('Shorebird');
+
+  /// Runs `shorebird <arguments>` in [project], titled [title], then lets
+  /// the project's own Flutter set up its packages again.
+  Future<ShorebirdResult> run(
+    ShorebirdProject project, {
+    required String title,
+    required List<String> arguments,
+  }) async {
+    if (!_busy.add(project.root)) {
+      return const ShorebirdFailure(
+        code: 'busy',
+        message: 'Shorebird is already building this app.',
+      );
+    }
+
+    try {
+      final channel = await output();
+      await channel.appendLine('');
+      await channel.appendLine('\$ shorebird ${arguments.join(' ')}');
+      await channel.show(preserveFocus: true);
+
+      final result = await _context.window.withProgress(
+        title: title,
+        cancellable: true,
+        task: (progress) => _run(project, arguments, channel, progress),
+      );
+      await _restorePackages(project, channel);
+      return result;
+    } finally {
+      _busy.remove(project.root);
+    }
+  }
+
+  Future<ShorebirdResult> _run(
+    ShorebirdProject project,
+    List<String> arguments,
+    LumideOutputChannel channel,
+    LumideProgress progress,
+  ) async {
+    var lastReport = DateTime.fromMillisecondsSinceEpoch(0);
+    final process = await _cli.start(
+      arguments,
+      workingDirectory: project.root,
+      onOutput: (text) {
+        final clean = stripAnsi(text).replaceAll('\r', '\n');
+        unawaited(channel.append(clean));
+
+        final now = DateTime.now();
+        final line = clean
+            .split('\n')
+            .map((line) => line.trim())
+            .lastWhere((line) => line.isNotEmpty, orElse: () => '');
+        if (line.isEmpty ||
+            now.difference(lastReport) < const Duration(milliseconds: 300)) {
+          return;
+        }
+        lastReport = now;
+        unawaited(progress.report(message: line));
+      },
+    );
+    if (process == null) {
+      return ShorebirdCli.notInstalled;
+    }
+
+    progress.onCancel(() => unawaited(process.cancel()));
+    final result = await process.result;
+    if (process.cancelled) {
+      return const ShorebirdFailure(code: 'cancelled', message: 'Stopped.');
+    }
+    return result;
+  }
+
+  /// Shorebird builds with its own Flutter, which leaves the project's
+  /// packages pointing at it; `pub get` with the project's Flutter puts the
+  /// analyzer back on the right SDK.
+  Future<void> _restorePackages(
+    ShorebirdProject project,
+    LumideOutputChannel channel,
+  ) async {
+    if (!io.File(project.pubspecPath).existsSync()) {
+      return;
+    }
+    try {
+      final result = await _context.sdks.run(
+        LumideSdkResolveRequest(
+          kind: LumideSdkKind.flutter,
+          workspacePath: project.workspaceFolder ?? project.root,
+        ),
+        ['pub', 'get'],
+        workingDirectory: project.root,
+      );
+      if (result.exitCode != 0) {
+        await channel.appendLine(
+          'flutter pub get failed after the build: ${result.stderr.trim()}',
+        );
+      }
+    } catch (error) {
+      await channel
+          .appendLine('flutter pub get failed after the build: $error');
+    }
+  }
+
+  Future<void> dispose() async {
+    await _output?.dispose();
+  }
+}

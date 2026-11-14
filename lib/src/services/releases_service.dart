@@ -1,0 +1,97 @@
+import 'package:lumide_shorebird/src/cli/shorebird_cli.dart';
+import 'package:lumide_shorebird/src/cli/shorebird_release.dart';
+import 'package:lumide_shorebird/src/cli/shorebird_result.dart';
+import 'package:lumide_shorebird/src/fingerprint/fingerprint_reader.dart';
+import 'package:lumide_shorebird/src/project/shorebird_project.dart';
+
+/// A project's releases on Shorebird, kept for a few minutes.
+class ReleasesService {
+  ReleasesService(this._cli, {this.maxAge = const Duration(minutes: 5)});
+
+  final ShorebirdCli _cli;
+  final Duration maxAge;
+  final _cache = <String, (DateTime, List<ShorebirdRelease>)>{};
+
+  /// The CLI version the last answer came with.
+  String? cliVersion;
+
+  /// [project]'s releases for [flavor], newest first, or the failure.
+  Future<(List<ShorebirdRelease>?, ShorebirdFailure?)> list(
+    ShorebirdProject project, {
+    String? flavor,
+    bool refresh = false,
+  }) async {
+    final key = '${project.root}|${flavor ?? ''}';
+    if (_cache[key] case (final at, final releases)
+        when !refresh && DateTime.now().difference(at) < maxAge) {
+      return (releases, null);
+    }
+
+    final result = await _cli.run(
+      [
+        'releases',
+        'list',
+        if (flavor != null) ...['--flavor', flavor]
+      ],
+      workingDirectory: project.root,
+    );
+    cliVersion = result.cliVersion ?? cliVersion;
+    switch (result) {
+      case ShorebirdSuccess(:final data):
+        final releases = ShorebirdRelease.listFrom(data);
+        _cache[key] = (DateTime.now(), releases);
+        return (releases, null);
+      case final ShorebirdFailure failure:
+        return (null, failure);
+    }
+  }
+
+  /// Forgets [project]'s releases, after a release or patch.
+  void forget(ShorebirdProject project) =>
+      _cache.removeWhere((key, _) => key.startsWith('${project.root}|'));
+
+  /// Tag names a release [version] is commonly tagged with, best first.
+  static List<String> tagCandidates(String version, {String? flavor}) {
+    final name = version.split('+').first;
+    final versions = {
+      version,
+      version.replaceAll('+', '-'),
+      version.replaceAll('+', '_'),
+      name,
+    };
+    return [
+      for (final value in versions) ...[
+        'v$value',
+        value,
+        'release/$value',
+        'release-$value',
+        if (flavor != null) ...[
+          '$flavor-v$value',
+          '$flavor/v$value',
+          '$flavor-$value',
+          'v$value-$flavor',
+        ],
+      ],
+    ];
+  }
+
+  /// The tag release [version] was likely built from, if the repository
+  /// has one.
+  static Future<String?> findTag(
+    GitRun git,
+    String version, {
+    String? flavor,
+  }) async {
+    final listed = await git(['tag', '--list']);
+    if (listed.exitCode != 0) {
+      return null;
+    }
+    final tags = listed.stdout.split('\n').map((tag) => tag.trim()).toSet();
+    for (final candidate in tagCandidates(version, flavor: flavor)) {
+      if (tags.contains(candidate)) {
+        return candidate;
+      }
+    }
+    return null;
+  }
+}

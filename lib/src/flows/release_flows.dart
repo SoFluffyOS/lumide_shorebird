@@ -1,0 +1,393 @@
+import 'package:lumide_api/lumide_api.dart';
+import 'package:lumide_shorebird/src/baselines/baseline.dart';
+import 'package:lumide_shorebird/src/cli/shorebird_release.dart';
+import 'package:lumide_shorebird/src/cli/shorebird_result.dart';
+import 'package:lumide_shorebird/src/constants.dart';
+import 'package:lumide_shorebird/src/fingerprint/fingerprint.dart';
+import 'package:lumide_shorebird/src/flows/pickers.dart';
+import 'package:lumide_shorebird/src/project/build_profile.dart';
+import 'package:lumide_shorebird/src/project/shorebird_project.dart';
+import 'package:lumide_shorebird/src/shorebird_controller.dart';
+
+/// Release, Patch and Check Patch.
+class ReleaseFlows {
+  ReleaseFlows(this._controller)
+      : _pickers = Pickers(_controller.context.window);
+
+  final ShorebirdController _controller;
+  final Pickers _pickers;
+
+  LumideWindow get _window => _controller.context.window;
+
+  /// `shorebird release`, with the project's Flutter and a run
+  /// configuration's build, then keeps the release's fingerprint.
+  Future<void> release() async {
+    final project = await _controller.pickProject();
+    if (project == null || !await _controller.ensureReady()) {
+      return;
+    }
+    final version = project.pubspec.version;
+    if (version == null) {
+      await _say(
+        'Add a version to pubspec.yaml, such as 1.0.0+1: it names the '
+        'release.',
+        type: MessageType.warning,
+      );
+      return;
+    }
+
+    final platforms = await _pickers.platforms(
+      project.platforms,
+      placeholder: 'Release for',
+    );
+    if (platforms == null) {
+      return;
+    }
+    final flavor = _controller.flavorOf(project);
+    final profile = await _pickers.profile(
+      _profilesFor(project, flavor),
+      placeholder: 'Build',
+    );
+    if (profile == null) {
+      return;
+    }
+
+    final flutter = await _window.withProgress(
+      title: 'Shorebird: Finding Flutter',
+      task: (_) => _controller.flutterVersions.resolve(project),
+    );
+    final confirmed = await _window.showConfirmDialog(
+      [
+        'Release $version for ${platforms.map(platformName).join(' and ')}?',
+        _buildLine(profile),
+        'Builds with ${flutter.label}.',
+        'Shorebird builds the app and uploads the release. Ship the build it '
+            'makes to the stores: patches only reach that build.',
+      ].join('\n\n'),
+      title: pluginName,
+    );
+    if (!confirmed) {
+      return;
+    }
+
+    final result = await _controller.runner.run(
+      project,
+      title: 'Shorebird: Releasing $version',
+      arguments: [
+        'release',
+        '--platforms',
+        platforms.join(','),
+        ...profile.arguments,
+        if (flutter.argument case final argument?) ...[
+          '--flutter-version',
+          argument,
+        ],
+      ],
+    );
+    _controller.releases.forget(project);
+
+    switch (result) {
+      case ShorebirdSuccess(:final data):
+        final released = ShorebirdRelease.listFrom(data).firstOrNull;
+        final releasedVersion = released?.version ?? version;
+        await _controller.patchability.baselineFromFiles(
+          project,
+          appId: project.yaml.appIdFor(profile.flavor) ?? '',
+          version: releasedVersion,
+          source: BaselineSource.lumideRelease,
+          profile: profile,
+          flutterVersion: released?.flutterVersion,
+        );
+        await _say(
+          'Release $releasedVersion is on Shorebird. Ship the build it made '
+          'to the stores, then patch it with Shorebird: Patch.',
+        );
+      case final ShorebirdFailure failure:
+        await _sayFailure('The release failed.', failure);
+    }
+  }
+
+  /// `shorebird patch` for a release, built like the release was, to a
+  /// track; offers to leave out what Shorebird says a patch can't ship.
+  Future<void> patch() async {
+    final target = await _pickTarget(placeholder: 'Patch release');
+    if (target == null) {
+      return;
+    }
+    final (:project, :release, :platforms, :profile, :changes) = target;
+
+    final track = await _pickers.track(placeholder: 'Publish the patch to');
+    if (track == null) {
+      return;
+    }
+    var rollout = 100;
+    if (track != 'staging' &&
+        isAtLeast(_controller.releases.cliVersion, rolloutCliVersion)) {
+      final picked = await _pickers.rollout();
+      if (picked == null) {
+        return;
+      }
+      rollout = picked;
+    }
+
+    final releaseChanges =
+        changes.where((change) => change.kind.needsRelease).toList();
+    final confirmed = await _window.showConfirmDialog(
+      [
+        'Patch release ${release.version} for '
+            '${platforms.map(platformName).join(' and ')}, to $track'
+            '${switch (rollout) {
+          100 => '',
+          _ => ' for $rollout% of devices',
+        }}?',
+        _buildLine(profile),
+        if (releaseChanges.isNotEmpty)
+          "${releaseChanges.length} native change(s) since the release can't "
+              'ship in a patch: '
+              '${releaseChanges.take(3).map((change) => change.label).join(', ')}'
+              '${switch (releaseChanges.length > 3) {
+            true => ', …',
+            false => '',
+          }}. Shorebird will ask before leaving them out.',
+      ].join('\n\n'),
+      title: pluginName,
+    );
+    if (!confirmed) {
+      return;
+    }
+
+    final arguments = [
+      'patch',
+      '--platforms',
+      platforms.join(','),
+      '--release-version',
+      release.version,
+      '--track',
+      track,
+      if (rollout < 100) ...['--rollout', '$rollout'],
+      ...profile.arguments,
+    ];
+    var result = await _controller.runner.run(
+      project,
+      title: 'Shorebird: Patching ${release.version}',
+      arguments: arguments,
+    );
+    if (result case final ShorebirdFailure failure
+        when failure.allowFlags.isNotEmpty) {
+      final anyway = await _window.showConfirmDialog(
+        '${failure.message}\n\nPatch anyway? The patch leaves these changes '
+        'out, and the app keeps the released ones until the next release.',
+        title: pluginName,
+      );
+      if (!anyway) {
+        return;
+      }
+      result = await _controller.runner.run(
+        project,
+        title: 'Shorebird: Patching ${release.version}',
+        arguments: [...arguments, ...failure.allowFlags],
+      );
+    }
+    _controller.releases.forget(project);
+
+    switch (result) {
+      case ShorebirdSuccess(:final data):
+        final numbers = {
+          for (final patch in switch (data['patches']) {
+            final List patches => patches,
+            _ => const [],
+          })
+            if (patch case {'patch_number': final int number}) number,
+        };
+        final which = switch (numbers.length) {
+          1 => 'Patch ${numbers.single}',
+          _ => 'The patch',
+        };
+        await _say(
+          '$which for release ${release.version} is on $track. '
+          '${switch (track) {
+            'staging' => 'Try it with Shorebird: Preview Release on the '
+                'staging track, then promote it from the console.',
+            _ => 'Devices get it the next time the app starts.',
+          }}',
+        );
+      case final ShorebirdFailure failure:
+        await _sayFailure('The patch failed.', failure);
+    }
+  }
+
+  /// `shorebird patch --dry-run` per platform: Shorebird's own checks and
+  /// how much code an iOS patch shares with the release, without
+  /// publishing.
+  Future<void> checkPatch() async {
+    final target = await _pickTarget(placeholder: 'Check a patch for release');
+    if (target == null) {
+      return;
+    }
+    final (:project, :release, :platforms, :profile, changes: _) = target;
+
+    final lines = <String>[];
+    var ok = true;
+    for (final platform in platforms) {
+      final result = await _controller.runner.run(
+        project,
+        title: 'Shorebird: Checking a ${platformName(platform)} patch',
+        arguments: [
+          'patch',
+          '--platforms',
+          platform,
+          '--release-version',
+          release.version,
+          '--dry-run',
+          ...profile.arguments,
+        ],
+      );
+      switch (result) {
+        case ShorebirdSuccess(:final data):
+          lines.add(
+            switch (data['link_percentage']) {
+              final num percent =>
+                '${platformName(platform)}: nothing blocks a patch. It shares '
+                    '${percent.toStringAsFixed(1)}% of its code with the '
+                    'release${switch (percent < 90) {
+                  true => ', so parts of it run slower',
+                  false => '',
+                }}.',
+              _ => '${platformName(platform)}: nothing blocks a patch.',
+            },
+          );
+        case final ShorebirdFailure failure:
+          ok = false;
+          lines.add('${platformName(platform)}: ${failure.fullMessage}');
+      }
+    }
+    await _say(
+      lines.join('\n\n'),
+      type: switch (ok) {
+        true => MessageType.info,
+        false => MessageType.warning,
+      },
+    );
+  }
+
+  /// The project, release, platforms and build a patch is for, and what
+  /// changed since that release.
+  Future<
+      ({
+        ShorebirdProject project,
+        ShorebirdRelease release,
+        List<String> platforms,
+        BuildProfile profile,
+        List<FingerprintChange> changes,
+      })?> _pickTarget({required String placeholder}) async {
+    final project = await _controller.pickProject();
+    if (project == null || !await _controller.ensureReady()) {
+      return null;
+    }
+
+    final flavor = _controller.flavorOf(project);
+    final appId = project.yaml.appIdFor(flavor);
+    final (releases, failure) = await _window.withProgress(
+      title: 'Shorebird: Loading releases',
+      task: (_) => _controller.releases.list(project, flavor: flavor),
+    );
+    if (failure != null) {
+      await _sayFailure("Couldn't load the releases.", failure);
+      return null;
+    }
+    if (releases == null || releases.isEmpty) {
+      await _say(
+        'No releases yet for ${project.name}. Release it first with '
+        'Shorebird: Release.',
+        type: MessageType.warning,
+      );
+      return null;
+    }
+
+    final active = switch (appId) {
+      final appId? => _controller.store.active(project.root, appId),
+      null => null,
+    };
+    final release = await _pickers.release(
+      releases,
+      placeholder: placeholder,
+      preferred: active?.version,
+      notes: {
+        if (active case final baseline?)
+          baseline.version: switch (
+              _controller.patchability.of(project).needsRelease) {
+            true => 'Native changes since this release need a new release',
+            false => 'Nothing native changed since this release',
+          },
+      },
+    );
+    if (release == null) {
+      return null;
+    }
+
+    final platforms = await _pickers.platforms(
+      switch (release.activePlatforms) {
+        final active when active.isNotEmpty =>
+          release.platforms.where(active.contains).toList(),
+        _ => release.platforms,
+      },
+      placeholder: 'Platform',
+    );
+    if (platforms == null) {
+      return null;
+    }
+
+    final baseline = switch (appId) {
+      final appId? =>
+        _controller.store.find(project.root, appId, release.version),
+      null => null,
+    };
+    final profile = baseline?.profile ??
+        await _pickers.profile(
+          _profilesFor(project, flavor),
+          placeholder: 'Build it like release ${release.version} was',
+        );
+    if (profile == null) {
+      return null;
+    }
+
+    final changes = switch (baseline) {
+      final baseline? =>
+        (await (await _controller.patchability.readerFor(project)).read())
+            .changesSince(baseline.fingerprint),
+      null => const <FingerprintChange>[],
+    };
+    return (
+      project: project,
+      release: release,
+      platforms: platforms,
+      profile: profile,
+      changes: changes,
+    );
+  }
+
+  /// Run configurations for [flavor]'s app, with [flavor] filled in.
+  List<BuildProfile> _profilesFor(ShorebirdProject project, String? flavor) => [
+        for (final profile in project.profiles())
+          if (profile.flavor == null || profile.flavor == flavor)
+            profile.withFlavor(flavor),
+      ];
+
+  static String _buildLine(BuildProfile profile) => switch (profile.summary) {
+        '' => 'Build: ${profile.name} (lib/main.dart).',
+        final summary => 'Build: ${profile.name} ($summary).',
+      };
+
+  Future<void> _say(String message, {MessageType type = MessageType.info}) =>
+      _window.showMessage(message, title: pluginName, type: type);
+
+  Future<void> _sayFailure(String what, ShorebirdFailure failure) async {
+    if (failure.code == 'cancelled') {
+      return;
+    }
+    await _say(
+      '$what ${failure.fullMessage}',
+      type: MessageType.error,
+    );
+  }
+}

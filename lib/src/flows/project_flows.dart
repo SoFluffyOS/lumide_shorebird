@@ -1,0 +1,478 @@
+import 'dart:io' as io;
+
+import 'package:lumide_api/lumide_api.dart';
+import 'package:lumide_shorebird/src/baselines/baseline.dart';
+import 'package:lumide_shorebird/src/cli/shorebird_release.dart';
+import 'package:lumide_shorebird/src/cli/shorebird_result.dart';
+import 'package:lumide_shorebird/src/constants.dart';
+import 'package:lumide_shorebird/src/fingerprint/fingerprint.dart';
+import 'package:lumide_shorebird/src/flows/pickers.dart';
+import 'package:lumide_shorebird/src/project/shorebird_project.dart';
+import 'package:lumide_shorebird/src/services/releases_service.dart';
+import 'package:lumide_shorebird/src/shorebird_controller.dart';
+import 'package:path/path.dart' as p;
+
+/// Preview, Compare with Release, Show Changes, flavors, and the commands
+/// that run in a terminal.
+class ProjectFlows {
+  ProjectFlows(this._controller)
+      : _pickers = Pickers(_controller.context.window);
+
+  final ShorebirdController _controller;
+  final Pickers _pickers;
+
+  LumideWindow get _window => _controller.context.window;
+
+  /// `shorebird preview` in a terminal: installs a release, with a track's
+  /// patch, on a device it asks for, and streams the app's logs.
+  Future<void> preview() async {
+    final project = await _controller.pickProject();
+    if (project == null || !await _controller.ensureReady()) {
+      return;
+    }
+
+    final flavor = _controller.flavorOf(project);
+    final releases = await _releases(project, flavor);
+    if (releases == null) {
+      return;
+    }
+    final release = await _pickers.release(
+      releases,
+      placeholder: 'Preview release',
+    );
+    if (release == null) {
+      return;
+    }
+    final platforms = await _pickers.platforms(
+      release.platforms.where(_canPreviewHere).toList(),
+      placeholder: 'Preview on',
+      together: false,
+    );
+    if (platforms == null) {
+      await _say(
+        'None of ${release.version}\'s platforms can be previewed on this '
+        'computer.',
+        type: MessageType.warning,
+      );
+      return;
+    }
+    final track = await _pickers.track(placeholder: 'With the patch on');
+    if (track == null) {
+      return;
+    }
+
+    await _controller.terminal.run(
+      name: 'Shorebird Preview',
+      executable: _controller.cli.executable ?? 'shorebird',
+      arguments: [
+        'preview',
+        '--release-version',
+        release.version,
+        '--platform',
+        platforms.single,
+        '--track',
+        track,
+        if (flavor != null) ...['--flavor', flavor],
+      ],
+      workingDirectory: project.root,
+    );
+  }
+
+  static bool _canPreviewHere(String platform) => switch (platform) {
+        'android' => true,
+        'ios' || 'macos' => io.Platform.isMacOS,
+        'linux' => io.Platform.isLinux,
+        'windows' => io.Platform.isWindows,
+        _ => false,
+      };
+
+  /// Picks the release to compare the code with, and what it was built
+  /// from: a tag, a commit, or the code as it is now.
+  Future<void> compareWithRelease() async {
+    final project = await _controller.pickProject();
+    if (project == null) {
+      return;
+    }
+    final flavor = _controller.flavorOf(project);
+    final appId = project.yaml.appIdFor(flavor);
+    if (appId == null) {
+      await _say(
+        'shorebird.yaml has no app_id yet. Run Shorebird: Init first.',
+        type: MessageType.warning,
+      );
+      return;
+    }
+
+    final version = await _pickVersion(project, flavor);
+    if (version == null) {
+      return;
+    }
+
+    final git = await _controller.patchability.gitFor(project);
+    final tag = switch (git) {
+      final git? => await ReleasesService.findTag(git, version, flavor: flavor),
+      null => null,
+    };
+    final picked = await _window.showQuickPick(
+      [
+        if (tag != null)
+          QuickPickItem(
+            label: tag,
+            description: 'The tag for $version',
+            icon: 'tag',
+            payload: tag,
+          ),
+        if (git != null)
+          const QuickPickItem(
+            label: 'Another tag or commit…',
+            icon: 'git-compare',
+            payload: '',
+          ),
+        QuickPickItem(
+          label: 'The code as it is now',
+          description: 'It is what $version shipped',
+          icon: 'check',
+          payload: _now,
+        ),
+      ],
+      placeholder: 'Release $version was built from',
+    );
+
+    final Baseline baseline;
+    switch (picked?.payload) {
+      case _now:
+        baseline = await _controller.patchability.baselineFromFiles(
+          project,
+          appId: appId,
+          version: version,
+          source: BaselineSource.workingTree,
+        );
+      case final String ref:
+        final chosen = switch (ref) {
+          '' => (await _window.showInputBox(
+              prompt: 'Tag or commit release $version was built from',
+              title: pluginName,
+            ))
+                ?.trim(),
+          _ => ref,
+        };
+        if (chosen == null || chosen.isEmpty) {
+          return;
+        }
+        final fromRef = await _controller.patchability.baselineFromRef(
+          project,
+          appId: appId,
+          version: version,
+          ref: chosen,
+        );
+        if (fromRef == null) {
+          await _say(
+            "Git can't read $chosen in this repository.",
+            type: MessageType.error,
+          );
+          return;
+        }
+        baseline = fromRef;
+      default:
+        return;
+    }
+
+    final patchability = _controller.patchability.of(project);
+    await _say(
+      switch (patchability.releaseChanges.length) {
+        0 => 'Comparing with ${baseline.label}: a patch can ship this code.',
+        final count => 'Comparing with ${baseline.label}: $count native '
+            "change(s) a patch can't ship. They are marked in Problems.",
+      },
+    );
+  }
+
+  static const _now = '\u0000now';
+
+  Future<String?> _pickVersion(ShorebirdProject project, String? flavor) async {
+    if (_controller.account != null && _controller.cli.executable != null) {
+      final (releases, _) = await _window.withProgress(
+        title: 'Shorebird: Loading releases',
+        task: (_) => _controller.releases.list(project, flavor: flavor),
+      );
+      if (releases != null && releases.isNotEmpty) {
+        return (await _pickers.release(
+          releases,
+          placeholder: 'Compare the code with release',
+        ))
+            ?.version;
+      }
+    }
+
+    final typed = await _window.showInputBox(
+      prompt: 'Release version, such as 1.2.0+5',
+      value: project.pubspec.version,
+      title: pluginName,
+    );
+    return switch (typed?.trim()) {
+      final version? when version.isNotEmpty => version,
+      _ => null,
+    };
+  }
+
+  /// What changed since the release, to open.
+  Future<void> showChanges() async {
+    final project = await _controller.pickProject();
+    if (project == null) {
+      return;
+    }
+    final patchability = _controller.patchability.of(project);
+    final baseline = patchability.baseline;
+    if (baseline == null) {
+      await _say(
+        'No release to compare with yet. Release, or pick one with '
+        'Shorebird: Compare with Release.',
+      );
+      return;
+    }
+    if (patchability.changes.isEmpty) {
+      await _say(
+          'Nothing a patch cares about changed since ${baseline.label}.');
+      return;
+    }
+
+    final picked = await _window.showQuickPick(
+      [
+        for (final change in patchability.changes)
+          QuickPickItem(
+            label: change.label,
+            description: switch (change.kind) {
+              ChangeKind.native => "Native: a patch can't ship it",
+              ChangeKind.plugin => "Plugin with native code: a patch can't "
+                  'ship it',
+              ChangeKind.asset => 'Asset: a patch leaves it out',
+            },
+            icon: switch (change.kind) {
+              ChangeKind.asset => 'file-diff',
+              _ => 'triangle-alert',
+            },
+            payload: switch (change.kind) {
+              ChangeKind.plugin => project.pubspecPath,
+              _ when change.type == ChangeType.removed => null,
+              _ => p.join(project.root, change.name),
+            },
+          ),
+      ],
+      placeholder: 'Changes since ${baseline.label} (${baseline.origin})',
+    );
+    if (picked?.payload case final String path) {
+      await _controller.context.editor.openDocument(Uri.file(path).toString());
+    }
+  }
+
+  /// Picks which flavor's app the status bar and commands use.
+  Future<void> chooseFlavor() async {
+    final project = await _controller.pickProject();
+    if (project == null) {
+      return;
+    }
+    final flavors = project.yaml.flavors;
+    if (flavors.isEmpty) {
+      await _say('shorebird.yaml has no flavors.');
+      return;
+    }
+
+    final current = _controller.flavorOf(project);
+    final picked = await _window.showQuickPick(
+      [
+        QuickPickItem(
+          label: 'No flavor',
+          description: project.yaml.appId ?? '',
+          picked: current == null,
+          payload: '',
+        ),
+        for (final MapEntry(key: flavor, value: appId) in flavors.entries)
+          QuickPickItem(
+            label: flavor,
+            description: appId,
+            picked: flavor == current,
+            payload: flavor,
+          ),
+      ],
+      placeholder: 'Flavor',
+    );
+    if (picked?.payload case final String flavor) {
+      await _controller.store.setFlavor(
+        project.root,
+        switch (flavor) {
+          '' => null,
+          _ => flavor,
+        },
+      );
+      await _controller.refresh(project);
+      await _controller.updateStatus();
+    }
+  }
+
+  Future<void> init() async {
+    final project = await _controller.pickProject(initialized: false);
+    if (project == null || !await _controller.ensureReady()) {
+      return;
+    }
+    await _terminal(project, 'Shorebird', ['init']);
+  }
+
+  Future<void> doctor() async {
+    final project = await _controller.pickProject();
+    if (project == null) {
+      return;
+    }
+    await _window.withProgress(
+      title: 'Shorebird: Doctor',
+      task: (_) => _controller.runDoctor(project),
+    );
+  }
+
+  Future<void> doctorFix() async {
+    final project = await _controller.pickProject();
+    if (project == null ||
+        !await _controller.ensureReady(needsAccount: false)) {
+      return;
+    }
+    await _terminal(project, 'Shorebird', ['doctor', '--fix']);
+  }
+
+  Future<void> logOut() async {
+    if (!await _controller.ensureReady(needsAccount: false)) {
+      return;
+    }
+    final result = await _controller.cli.run(
+      ['logout'],
+      workingDirectory: _controller.active?.root ?? io.Directory.current.path,
+    );
+    await _controller.refreshAccount();
+    if (result case final ShorebirdFailure failure) {
+      await _say(failure.fullMessage, type: MessageType.error);
+      return;
+    }
+    await _say('Signed out of Shorebird.');
+  }
+
+  Future<void> openConsole() async {
+    final project = _controller.active;
+    final appId = switch (project) {
+      final project? => _controller.appIdOf(project),
+      null => null,
+    };
+    await _window.openUrl(switch (appId) {
+      final appId? => '$consoleUrl/apps/$appId',
+      null => consoleUrl,
+    });
+  }
+
+  /// The status bar's menu: what fits the active project now.
+  Future<void> menu([Map<String, dynamic>? args]) async {
+    final project = _controller.active;
+    final position = switch (args?['position']) {
+      {'x': final num x, 'y': final num y} => {'x': x.toInt(), 'y': y.toInt()},
+      _ => null,
+    };
+    if (_controller.cli.executable == null &&
+        await _controller.cli.locate() == null) {
+      await _controller.ensureReady(needsAccount: false);
+      return;
+    }
+
+    final account = _controller.account;
+    final flavor = switch (project) {
+      final project? => _controller.flavorOf(project),
+      null => null,
+    };
+    final header = [
+      project?.name ?? 'Shorebird',
+      if (flavor != null) flavor,
+      account?.label ?? 'signed out',
+    ].join(' · ');
+
+    QuickPickItem item(String label, String command, String icon,
+            {String? description}) =>
+        QuickPickItem(
+          label: label,
+          description: description,
+          icon: icon,
+          payload: command,
+        );
+    const separator = QuickPickItem(label: '', isSeparator: true);
+
+    final items = [
+      QuickPickItem(label: header, enabled: false),
+      separator,
+      if (project == null)
+        item('Set Up Shorebird…', cmdInit, 'package-plus')
+      else ...[
+        item('Patch…', cmdPatch, 'upload'),
+        item('Check Patch…', cmdCheckPatch, 'shield-check',
+            description: 'Dry run, nothing published'),
+        item('Preview Release…', cmdPreview, 'smartphone'),
+        item('Release…', cmdRelease, 'rocket'),
+        separator,
+        item('Show Changes Since Release', cmdShowChanges, 'file-diff'),
+        item('Compare with Release…', cmdCompare, 'git-compare'),
+        if (project.yaml.flavors.isNotEmpty)
+          item('Choose Flavor…', cmdChooseFlavor, 'layers',
+              description: flavor ?? 'No flavor'),
+        item('Doctor', cmdDoctor, 'stethoscope'),
+      ],
+      separator,
+      switch (account) {
+        null => item('Log In', cmdLogin, 'log-in'),
+        _ => item('Log Out', cmdLogout, 'log-out'),
+      },
+      item('Open Console', cmdOpenConsole, 'external-link'),
+    ];
+
+    final picked = await _window.showQuickPick(
+      items,
+      placeholder: 'Shorebird',
+      position: position,
+    );
+    if (picked?.payload case final String command) {
+      await _controller.context.commands.executeCommand(command);
+    }
+  }
+
+  Future<List<ShorebirdRelease>?> _releases(
+    ShorebirdProject project,
+    String? flavor,
+  ) async {
+    final (releases, failure) = await _window.withProgress(
+      title: 'Shorebird: Loading releases',
+      task: (_) => _controller.releases.list(project, flavor: flavor),
+    );
+    if (failure != null) {
+      await _say(
+        "Couldn't load the releases. ${failure.fullMessage}",
+        type: MessageType.error,
+      );
+      return null;
+    }
+    if (releases == null || releases.isEmpty) {
+      await _say(
+        'No releases yet for ${project.name}.',
+        type: MessageType.warning,
+      );
+      return null;
+    }
+    return releases;
+  }
+
+  Future<void> _terminal(
+    ShorebirdProject project,
+    String name,
+    List<String> arguments,
+  ) =>
+      _controller.terminal.run(
+        name: name,
+        executable: _controller.cli.executable ?? 'shorebird',
+        arguments: arguments,
+        workingDirectory: project.root,
+      );
+
+  Future<void> _say(String message, {MessageType type = MessageType.info}) =>
+      _window.showMessage(message, title: pluginName, type: type);
+}

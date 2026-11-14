@@ -1,0 +1,75 @@
+id: lumide_shorebird
+name: 'Shorebird'
+description: 'Shorebird code push for Lumide IDE: see whether your change can ship as a patch, then release, patch and preview from the editor.'
+entry_point: 'bin/main.dart'
+
+activation_events:
+  - 'workspaceContains:shorebird.yaml'
+  - 'workspaceContains:**/shorebird.yaml'
+  - 'onCommand:shorebird.init'
+  - 'onCommand:shorebird.login'
+
+permissions:
+  - fileSystem:
+      - '${workspace}/**'
+  - shell:
+      - shorebird
+      - git
+      - which
+      - where
+
+configuration:
+  - key: shorebird.path
+    type: filePath
+    title: 'Shorebird Executable Path'
+    description: 'Path to the shorebird executable. If empty, the system PATH and ~/.shorebird/bin are used.'
+  - key: shorebird.doctorOnSave
+    type: boolean
+    default: true
+    title: 'Run Doctor on Save'
+    description: 'Run shorebird doctor when AndroidManifest.xml, the Xcode project, entitlements, Gradle files or shorebird.yaml are saved, and show its issues in Problems.'
+
+contributes:
+  commands:
+    - id: shorebird.menu
+      title: 'Shorebird: Menu'
+      category: 'Shorebird'
+    - id: shorebird.release
+      title: 'Shorebird: Release'
+      category: 'Shorebird'
+    - id: shorebird.patch
+      title: 'Shorebird: Patch'
+      category: 'Shorebird'
+    - id: shorebird.checkPatch
+      title: 'Shorebird: Check Patch'
+      category: 'Shorebird'
+    - id: shorebird.preview
+      title: 'Shorebird: Preview Release'
+      category: 'Shorebird'
+    - id: shorebird.compareWithRelease
+      title: 'Shorebird: Compare with Release'
+      category: 'Shorebird'
+    - id: shorebird.showChanges
+      title: 'Shorebird: Show Changes Since Release'
+      category: 'Shorebird'
+    - id: shorebird.chooseFlavor
+      title: 'Shorebird: Choose Flavor'
+      category: 'Shorebird'
+    - id: shorebird.doctor
+      title: 'Shorebird: Doctor'
+      category: 'Shorebird'
+    - id: shorebird.doctorFix
+      title: 'Shorebird: Fix with Doctor'
+      category: 'Shorebird'
+    - id: shorebird.init
+      title: 'Shorebird: Init'
+      category: 'Shorebird'
+    - id: shorebird.login
+      title: 'Shorebird: Log In'
+      category: 'Shorebird'
+    - id: shorebird.logout
+      title: 'Shorebird: Log Out'
+      category: 'Shorebird'
+    - id: shorebird.openConsole
+      title: 'Shorebird: Open Console'
+      category: 'Shorebird'

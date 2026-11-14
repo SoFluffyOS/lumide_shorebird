@@ -1,0 +1,61 @@
+import 'dart:io' as io;
+
+import 'package:lumide_shorebird/src/project/build_profile.dart';
+import 'package:lumide_shorebird/src/project/pubspec.dart';
+import 'package:lumide_shorebird/src/project/shorebird_yaml.dart';
+import 'package:path/path.dart' as p;
+
+/// A Flutter app with a `shorebird.yaml`, or one that could have one.
+class ShorebirdProject {
+  ShorebirdProject(this.root, {this.workspaceFolder}) {
+    reload();
+  }
+
+  /// The folder with `pubspec.yaml`, absolute.
+  final String root;
+
+  /// The workspace folder it is in.
+  final String? workspaceFolder;
+
+  late ShorebirdYaml yaml;
+  late Pubspec pubspec;
+
+  /// Whether `shorebird init` ran here.
+  bool get isInitialized => io.File(yamlPath).existsSync();
+
+  String get yamlPath => p.join(root, 'shorebird.yaml');
+  String get pubspecPath => p.join(root, 'pubspec.yaml');
+  String get lockPath => p.join(root, 'pubspec.lock');
+
+  String get name => pubspec.name ?? p.basename(root);
+
+  /// The platforms the project has a folder for.
+  List<String> get platforms => [
+        for (final platform in ['android', 'ios', 'macos', 'linux', 'windows'])
+          if (io.Directory(p.join(root, platform)).existsSync()) platform,
+      ];
+
+  /// Reads `shorebird.yaml` and `pubspec.yaml` again.
+  void reload() {
+    yaml = switch (_read(yamlPath)) {
+      final source? => ShorebirdYaml.parse(source),
+      null => const ShorebirdYaml(),
+    };
+    pubspec = Pubspec.parse(
+      _read(pubspecPath) ?? '',
+      expectShorebirdAsset: isInitialized,
+    );
+  }
+
+  /// The run configurations' builds, [BuildProfile.standard] first.
+  List<BuildProfile> profiles() =>
+      BuildProfile.read(root, workspaceFolder: workspaceFolder);
+
+  static String? _read(String path) {
+    final file = io.File(path);
+    if (!file.existsSync()) {
+      return null;
+    }
+    return file.readAsStringSync();
+  }
+}

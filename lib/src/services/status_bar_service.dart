@@ -1,0 +1,136 @@
+import 'package:lumide_api/lumide_api.dart';
+import 'package:lumide_shorebird/src/cli/shorebird_account.dart';
+import 'package:lumide_shorebird/src/constants.dart';
+import 'package:lumide_shorebird/src/project/shorebird_project.dart';
+import 'package:lumide_shorebird/src/services/patchability_service.dart';
+
+/// What the status bar shows for the active project.
+class StatusSnapshot {
+  const StatusSnapshot({
+    required this.project,
+    required this.installed,
+    required this.account,
+    required this.flavor,
+    required this.patchability,
+  });
+
+  final ShorebirdProject project;
+  final bool installed;
+  final ShorebirdAccount? account;
+  final String? flavor;
+  final Patchability patchability;
+
+  /// The status bar's text: whether the code can ship as a patch.
+  String get text {
+    if (!installed) {
+      return 'Install Shorebird';
+    }
+    if (account == null) {
+      return 'Sign in';
+    }
+    if (patchability.baseline == null) {
+      return '';
+    }
+    return switch (patchability.needsRelease) {
+      true => 'Needs release',
+      false => 'Patchable',
+    };
+  }
+
+  String get tooltip {
+    final app = [
+      project.name,
+      if (flavor case final flavor?) flavor,
+    ].join(' · ');
+    if (!installed) {
+      return 'Shorebird is not installed. Click to see how.';
+    }
+    if (account == null) {
+      return 'Shorebird · $app\nSign in to release and patch.';
+    }
+
+    final baseline = patchability.baseline;
+    if (baseline == null) {
+      return 'Shorebird · $app · ${account?.label}\n'
+          'No release to compare with yet: release, or pick one with '
+          'Compare with Release.';
+    }
+
+    final lines = ['Shorebird · $app · ${account?.label}'];
+    final releaseChanges = patchability.releaseChanges;
+    if (releaseChanges.isEmpty) {
+      lines.add(
+        'A patch can ship this code: nothing native changed since '
+        '${baseline.label}.',
+      );
+    } else {
+      lines.add(
+        '${_count(releaseChanges.length, 'native change')} since '
+        "${baseline.label}, which a patch can't ship:",
+      );
+      lines.addAll(releaseChanges.take(5).map((change) => '  ${change.label}'));
+      if (releaseChanges.length > 5) {
+        lines.add('  and ${releaseChanges.length - 5} more');
+      }
+    }
+    final assets = patchability.assetChanges;
+    if (assets.isNotEmpty) {
+      lines.add(
+        '${_count(assets.length, 'asset change')} stay out of a patch.',
+      );
+    }
+    return lines.join('\n');
+  }
+
+  static String _count(int count, String noun) => switch (count) {
+        1 => '1 $noun',
+        _ => '$count ${noun}s',
+      };
+}
+
+class StatusBarService {
+  StatusBarService(this._context, {required this.iconPath});
+
+  final LumideContext _context;
+  final String? iconPath;
+  var _created = false;
+
+  Future<void> show(StatusSnapshot snapshot) async {
+    if (!_created) {
+      _created = true;
+      await _context.statusBar.createItem(
+        id: statusItemId,
+        text: snapshot.text,
+        tooltip: snapshot.tooltip,
+        command: cmdMenu,
+        iconPath: iconPath,
+        iconName: switch (iconPath) {
+          null => 'bird',
+          _ => null,
+        },
+        alignment: 'right',
+        priority: 97,
+      );
+      return;
+    }
+    await _context.statusBar.updateItem(
+      statusItemId,
+      text: snapshot.text,
+      tooltip: snapshot.tooltip,
+      command: cmdMenu,
+    );
+    await _context.statusBar.show(statusItemId);
+  }
+
+  Future<void> hide() async {
+    if (_created) {
+      await _context.statusBar.hide(statusItemId);
+    }
+  }
+
+  Future<void> dispose() async {
+    if (_created) {
+      await _context.statusBar.disposeItem(statusItemId);
+    }
+  }
+}

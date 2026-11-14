@@ -1,0 +1,61 @@
+import 'package:lumide_api/lumide_api.dart';
+import 'package:lumide_shorebird/lumide_shorebird.dart';
+import 'package:path/path.dart' as p;
+
+void main() => ShorebirdPlugin().run();
+
+/// Shorebird code push: whether the code can ship as a patch, Shorebird's
+/// problems on the files they're about, and release, patch and preview.
+class ShorebirdPlugin extends LumidePlugin {
+  ShorebirdController? _controller;
+
+  @override
+  Future<void> onActivate(LumideContext context) async {
+    final storage = await context.workspace.getPluginStorageDir();
+    final controller = ShorebirdController(
+      context,
+      store: BaselineStore(p.join(storage, 'baselines.json')),
+      log: log,
+      iconPath: await pluginFile(assetLogoSolid),
+    );
+    _controller = controller;
+
+    final releases = ReleaseFlows(controller);
+    final projects = ProjectFlows(controller);
+    final callbacks = <String, Future<void> Function([Map<String, dynamic>?])>{
+      cmdMenu: projects.menu,
+      cmdRelease: ([_]) => releases.release(),
+      cmdPatch: ([_]) => releases.patch(),
+      cmdCheckPatch: ([_]) => releases.checkPatch(),
+      cmdPreview: ([_]) => projects.preview(),
+      cmdCompare: ([_]) => projects.compareWithRelease(),
+      cmdShowChanges: ([_]) => projects.showChanges(),
+      cmdChooseFlavor: ([_]) => projects.chooseFlavor(),
+      cmdDoctor: ([_]) => projects.doctor(),
+      cmdDoctorFix: ([_]) => projects.doctorFix(),
+      cmdInit: ([_]) => projects.init(),
+      cmdLogin: ([_]) => controller.logIn(),
+      cmdLogout: ([_]) => projects.logOut(),
+      cmdOpenConsole: ([_]) => projects.openConsole(),
+    };
+    for (final MapEntry(key: id, value: callback) in callbacks.entries) {
+      await context.commands.registerCommand(
+        id: id,
+        title: shorebirdCommandTitles[id] ?? id,
+        category: pluginName,
+        callback: callback,
+      );
+    }
+
+    await controller.start();
+    log('Shorebird ${switch (controller.cli.executable) {
+      final path? => 'found at $path',
+      null => 'not installed',
+    }}; ${controller.projects.length} app(s).');
+  }
+
+  @override
+  Future<void> onDeactivate() async {
+    await _controller?.dispose();
+  }
+}
