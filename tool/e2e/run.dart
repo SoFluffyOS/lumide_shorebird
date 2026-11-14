@@ -20,6 +20,9 @@ late FakeContext context;
 late ShorebirdPlugin plugin;
 late String app;
 final failures = <String>[];
+
+/// The version the build scenarios released.
+var released = '1.0.0+1';
 var checks = 0;
 
 ShorebirdController get controller {
@@ -429,7 +432,7 @@ Future<void> main(List<String> args) async {
 
 Future<void> previewScenario() async {
   context.window.onQuickPick = pick({
-    'Preview release': '1.0.0+1',
+    'Preview release': released,
     'Preview on': 'Android',
     'With the patch on': 'staging',
   });
@@ -437,7 +440,7 @@ Future<void> previewScenario() async {
   final before = context.window.terminals.length;
   await context.commands.executeCommand(cmdPreview);
   final sent = context.window.terminals.skip(before).join('\n');
-  check(sent.contains('preview --release-version 1.0.0+1'), 'the release');
+  check(sent.contains('preview --release-version $released'), 'the release');
   check(sent.contains('--platform android'), 'the platform');
   check(sent.contains('--track staging'), 'the track');
 }
@@ -447,14 +450,17 @@ Future<void> buildScenarios() async {
     context.window
       ..onQuickPick = pick({'Release for': 'Android'})
       ..onConfirm = (message) =>
-          message.startsWith('Release 1.0.0+1') ||
-          message.contains('asks for Dart');
+          message.startsWith('Release ') ||
+          message.contains('asks for Dart') ||
+          message.contains('is already released');
     await context.commands.executeCommand(cmdRelease);
+    released = controller.active?.pubspec.version ?? released;
+    io.stdout.writeln('  (released $released)');
     check(
       shownContains('asks for Dart', kind: 'confirm'),
       "a Dart constraint Shorebird's Flutter can't meet is caught first",
     );
-    check(shownContains('Release 1.0.0+1 is on Shorebird', kind: 'message'),
+    check(shownContains('Release $released is on Shorebird', kind: 'message'),
         'released');
     check(
       shownContains("Shorebird's latest Flutter", kind: 'confirm') ||
@@ -463,8 +469,9 @@ Future<void> buildScenarios() async {
     );
     final appId = controller.active?.yaml.appId ?? '';
     check(
-      controller.store.active(app, appId)?.source ==
-          BaselineSource.lumideRelease,
+      controller.store.active(app, appId)?.version == released &&
+          controller.store.active(app, appId)?.source ==
+              BaselineSource.lumideRelease,
       'the release becomes the baseline',
     );
     check(context.statusBar.text == 'Patchable', 'status: Patchable');
@@ -479,7 +486,7 @@ Future<void> buildScenarios() async {
   });
 
   await scenario('check a patch (a real dry run)', () async {
-    context.window.onQuickPick = pick({'Check a patch': '1.0.0+1'});
+    context.window.onQuickPick = pick({'Check a patch': released});
     await context.commands.executeCommand(cmdCheckPatch);
     check(shownContains('nothing blocks a patch', kind: 'message'),
         'nothing blocks it');
@@ -488,13 +495,13 @@ Future<void> buildScenarios() async {
   await scenario('patch to staging (a real patch)', () async {
     context.window
       ..onQuickPick = pick({
-        'Patch release': '1.0.0+1',
+        'Patch release': released,
         'Publish the patch to': 'staging',
       })
       ..onConfirm = (message) => message.startsWith('Patch release');
     await context.commands.executeCommand(cmdPatch);
     check(
-      shownContains('for release 1.0.0+1 is on staging', kind: 'message'),
+      shownContains('for release $released is on staging', kind: 'message'),
       'patched to staging',
     );
     check(controller.store.flag(app, flagPatched), 'First patch is done');
@@ -513,7 +520,7 @@ Future<void> buildScenarios() async {
     check(context.statusBar.text == 'Needs release', 'flagged at first');
     context.window
       ..onQuickPick = pick({
-        'Patch release': '1.0.0+1',
+        'Patch release': released,
         'Publish the patch to': 'staging',
       })
       ..onConfirm = (message) => message.startsWith('Patch release');
@@ -539,7 +546,7 @@ Future<void> buildScenarios() async {
     var askedAnyway = false;
     context.window
       ..onQuickPick = pick({
-        'Patch release': '1.0.0+1',
+        'Patch release': released,
         'Publish the patch to': 'staging',
       })
       ..onConfirm = (message) {
