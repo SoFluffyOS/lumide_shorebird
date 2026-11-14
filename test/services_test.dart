@@ -211,6 +211,55 @@ void main() {
     });
   });
 
+  group('Android SDK', () {
+    test('passes ANDROID_HOME only when neither variable is set', () async {
+      final home = await io.Directory.systemTemp.createTemp('home_');
+      addTearDown(() => home.deleteSync(recursive: true));
+      io.Directory(p.join(home.path, 'Library/Android/sdk/platform-tools'))
+          .createSync(recursive: true);
+
+      expect(
+        AndroidSdk.environment(
+          environment: {'HOME': home.path},
+          operatingSystem: 'macos',
+        ),
+        {'ANDROID_HOME': p.join(home.path, 'Library/Android/sdk')},
+      );
+      expect(
+        AndroidSdk.environment(
+          environment: {'HOME': home.path, 'ANDROID_SDK_ROOT': '/sdk'},
+          operatingSystem: 'macos',
+        ),
+        isEmpty,
+      );
+      expect(
+        AndroidSdk.environment(
+          environment: {'HOME': '${home.path}/nobody'},
+          operatingSystem: 'macos',
+        ),
+        isEmpty,
+      );
+    });
+
+    test("takes flutter config's android-sdk first", () async {
+      final home = await io.Directory.systemTemp.createTemp('home_');
+      addTearDown(() => home.deleteSync(recursive: true));
+      final custom = p.join(home.path, 'sdks', 'android');
+      io.Directory(p.join(custom, 'platforms')).createSync(recursive: true);
+      io.File(p.join(home.path, '.config', 'flutter', 'settings'))
+        ..createSync(recursive: true)
+        ..writeAsStringSync('{"android-sdk": "$custom"}');
+
+      expect(
+        AndroidSdk.locate(
+          environment: {'HOME': home.path},
+          operatingSystem: 'linux',
+        ),
+        custom,
+      );
+    });
+  });
+
   group('terminal', () {
     test('quotes what needs quoting', () {
       expect(
@@ -222,6 +271,19 @@ void main() {
         ),
         "cd '/Users/me/My App'\\''s' && /Users/me/.shorebird/bin/shorebird "
         'preview --release-version 1.2.0+5',
+      );
+    });
+
+    test('sets variables for the command only', () {
+      expect(
+        TerminalRunner.commandLine(
+          executable: 'shorebird',
+          arguments: ['init'],
+          workingDirectory: '/app',
+          environment: {'ANDROID_HOME': '/Users/me/Library/Android/sdk'},
+          windows: false,
+        ),
+        'cd /app && ANDROID_HOME=/Users/me/Library/Android/sdk shorebird init',
       );
     });
   });

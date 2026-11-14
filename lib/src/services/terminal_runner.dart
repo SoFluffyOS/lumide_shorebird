@@ -14,6 +14,7 @@ class TerminalRunner {
     required String executable,
     required List<String> arguments,
     required String workingDirectory,
+    Map<String, String> environment = const {},
   }) async {
     final terminal = await _context.window.createTerminal(name: name);
     await terminal.sendText(
@@ -21,6 +22,7 @@ class TerminalRunner {
         executable: executable,
         arguments: arguments,
         workingDirectory: workingDirectory,
+        environment: environment,
         windows: io.Platform.isWindows,
       ),
     );
@@ -33,10 +35,15 @@ class TerminalRunner {
     required List<String> arguments,
     required String workingDirectory,
     required bool windows,
+    Map<String, String> environment = const {},
   }) {
     if (windows) {
       String quote(String value) => '"${value.replaceAll('"', '`"')}"';
-      return 'cd ${quote(workingDirectory)}; & ${quote(executable)} '
+      final variables = [
+        for (final MapEntry(:key, :value) in environment.entries)
+          '\$env:$key = ${quote(value)}; ',
+      ].join();
+      return 'cd ${quote(workingDirectory)}; $variables& ${quote(executable)} '
           '${arguments.map(quote).join(' ')}';
     }
 
@@ -47,7 +54,11 @@ class TerminalRunner {
       return "'${value.replaceAll("'", r"'\''")}'";
     }
 
-    return 'cd ${quote(workingDirectory)} && ${quote(executable)} '
+    final variables = [
+      for (final MapEntry(:key, :value) in environment.entries)
+        '$key=${quote(value)} ',
+    ].join();
+    return 'cd ${quote(workingDirectory)} && $variables${quote(executable)} '
         '${arguments.map(quote).join(' ')}';
   }
 }

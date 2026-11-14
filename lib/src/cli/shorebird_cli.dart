@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io' as io;
 
 import 'package:lumide_api/lumide_api.dart';
+import 'package:lumide_shorebird/src/cli/android_sdk.dart';
 import 'package:lumide_shorebird/src/cli/shorebird_result.dart';
 import 'package:path/path.dart' as p;
 
@@ -43,6 +44,10 @@ class ShorebirdCli {
   }
 
   late final List<LumideDisposable> _subscriptions;
+
+  /// Variables Shorebird needs that Lumide's environment may lack, such as
+  /// `ANDROID_HOME` for its Gradle runs.
+  late final Map<String, String> environment = AndroidSdk.environment();
 
   /// The `shorebird.path` setting, when set.
   String? configuredPath;
@@ -115,6 +120,7 @@ class ShorebirdCli {
         executable,
         ['--json', ...arguments],
         workingDirectory: workingDirectory,
+        environment: environment,
       );
       return ShorebirdResult.parse(
         result.stdout,
@@ -146,6 +152,7 @@ class ShorebirdCli {
         executable,
         ['--json', ...arguments],
         workingDirectory: workingDirectory,
+        environment: environment,
       );
     } finally {
       _starting--;

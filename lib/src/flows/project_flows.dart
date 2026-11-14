@@ -86,6 +86,7 @@ class ProjectFlows {
         if (flavor != null) ...['--flavor', flavor],
       ],
       workingDirectory: project.root,
+      environment: _controller.cli.environment,
     );
   }
 
@@ -493,6 +494,7 @@ class ProjectFlows {
         executable: _controller.cli.executable ?? 'shorebird',
         arguments: arguments,
         workingDirectory: project.root,
+        environment: _controller.cli.environment,
       );
 
   Future<void> _say(String message, {MessageType type = MessageType.info}) =>
