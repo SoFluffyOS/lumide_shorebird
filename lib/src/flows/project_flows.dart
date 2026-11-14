@@ -421,9 +421,19 @@ class ProjectFlows {
         );
     const separator = QuickPickItem(label: '', isSeparator: true);
 
+    final next = switch (project) {
+      final project? => _nextSetupStep(project),
+      null => null,
+    };
     final items = [
       QuickPickItem(label: header, enabled: false),
       separator,
+      if (next != null) ...[
+        item(next.label, cmdGetStarted, 'play',
+            description: 'Next',
+            tooltip: 'Get started: step ${next.step} of 5.'),
+        separator,
+      ],
       if (project != null) ...[
         item('Patch…', cmdPatch, 'upload'),
         item('Check Patch…', cmdCheckPatch, 'shield-check',
@@ -457,6 +467,24 @@ class ProjectFlows {
     if (picked?.payload case final String command) {
       await _controller.context.commands.executeCommand(command);
     }
+  }
+
+  /// The Get Started step left once Shorebird is set up: the first
+  /// release, then the first patch; null when both are done.
+  ({int step, String label})? _nextSetupStep(ShorebirdProject project) {
+    final flavor = _controller.flavorOf(project);
+    final appId = project.yaml.appIdFor(flavor);
+    final released = (appId != null &&
+            _controller.store.active(project.root, appId) != null) ||
+        (_controller.releases.cached(project, flavor: flavor)?.isNotEmpty ??
+            false);
+    if (!released) {
+      return (step: 4, label: 'First release');
+    }
+    if (!_controller.store.flag(project.root, flagPatched)) {
+      return (step: 5, label: 'First patch');
+    }
+    return null;
   }
 
   Future<List<ShorebirdRelease>?> _releases(
