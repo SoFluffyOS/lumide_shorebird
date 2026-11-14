@@ -112,4 +112,42 @@ void main() {
     expect(reloaded.flag('/app', flagPatched), isTrue);
     expect(io.File('$path.tmp').existsSync(), isFalse);
   });
+
+  test(
+      'a clean patch adopts only its platforms, assets and, for all, '
+      'packages', () {
+    const baseline = Fingerprint({
+      'native:android/a.kt': '1',
+      'native:ios/b.swift': '1',
+      'asset:assets/c.png': '1',
+      'package:camera': '1.0.0',
+    });
+    const current = Fingerprint({
+      'native:android/a.kt': '2',
+      'native:ios/b.swift': '2',
+      'asset:assets/c.png': '2',
+      'package:camera': '2.0.0',
+    });
+
+    final androidOnly = PatchabilityService.adoptedEntries(
+      baseline,
+      current,
+      platforms: ['android'],
+      everyPlatform: false,
+    );
+    final everything = PatchabilityService.adoptedEntries(
+      baseline,
+      current,
+      platforms: ['android', 'ios'],
+      everyPlatform: true,
+    );
+
+    expect(androidOnly.entries, {
+      'native:android/a.kt': '2',
+      'native:ios/b.swift': '1',
+      'asset:assets/c.png': '2',
+      'package:camera': '1.0.0',
+    });
+    expect(everything.entries, current.entries);
+  });
 }

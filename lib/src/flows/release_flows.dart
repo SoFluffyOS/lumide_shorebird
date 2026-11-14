@@ -156,13 +156,14 @@ class ReleaseFlows {
         }}?',
         _buildLine(profile),
         if (releaseChanges.isNotEmpty)
-          "${releaseChanges.length} native change(s) since the release can't "
-              'ship in a patch: '
+          '${releaseChanges.length} native change(s) since the release may '
+              'not ship in a patch: '
               '${releaseChanges.take(3).map((change) => change.label).join(', ')}'
               '${switch (releaseChanges.length > 3) {
             true => ', …',
             false => '',
-          }}. Shorebird will ask before leaving them out.',
+          }}. Shorebird compares the builds, and stops the patch if they '
+              'changed.',
       ].join('\n\n'),
       title: pluginName,
     );
@@ -186,8 +187,10 @@ class ReleaseFlows {
       title: 'Shorebird: Patching ${release.version}',
       arguments: arguments,
     );
+    var leftOut = false;
     if (result case final ShorebirdFailure failure
         when failure.allowFlags.isNotEmpty) {
+      leftOut = true;
       final anyway = await _window.showConfirmDialog(
         '${failure.message}\n\nPatch anyway? The patch leaves these changes '
         'out, and the app keeps the released ones until the next release.',
@@ -207,6 +210,18 @@ class ReleaseFlows {
     switch (result) {
       case ShorebirdSuccess(:final data):
         await _controller.store.setFlag(project.root, flagPatched);
+        final appId = project.yaml.appIdFor(profile.flavor);
+        if (!leftOut && appId != null) {
+          // Shorebird found the build the same as the release's, so the
+          // files as they are now are what the release was built from.
+          await _controller.patchability.adoptFiles(
+            project,
+            appId: appId,
+            version: release.version,
+            platforms: platforms,
+            everyPlatform: release.platforms.every(platforms.contains),
+          );
+        }
         final numbers = {
           for (final patch in switch (data['patches']) {
             final List patches => patches,

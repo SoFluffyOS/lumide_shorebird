@@ -500,12 +500,39 @@ Future<void> buildScenarios() async {
     check(controller.store.flag(app, flagPatched), 'First patch is done');
   });
 
-  await scenario('a native change stops the patch', () async {
+  await scenario(
+      'a change that leaves the build alone patches, and is '
+      'adopted', () async {
     await edit(
       'android/app/src/main/AndroidManifest.xml',
       (text) => text.replaceFirst(
         '<application',
-        '<!-- e2e: a native change -->\n    <application',
+        '<!-- e2e: a comment -->\n    <application',
+      ),
+    );
+    check(context.statusBar.text == 'Needs release', 'flagged at first');
+    context.window
+      ..onQuickPick = pick({
+        'Patch release': '1.0.0+1',
+        'Publish the patch to': 'staging',
+      })
+      ..onConfirm = (message) => message.startsWith('Patch release');
+    await context.commands.executeCommand(cmdPatch);
+    check(shownContains('is on staging', kind: 'message'),
+        'Shorebird patches it: the build is the same');
+    check(context.statusBar.text == 'Patchable',
+        'Patchable again: the comment is adopted');
+  });
+
+  await scenario('a native change stops the patch', () async {
+    await edit(
+      'android/app/src/main/kotlin/com/example/shorebird_playground/'
+      'MainActivity.kt',
+      (text) => text.replaceFirst(
+        'class MainActivity : FlutterActivity()',
+        'class MainActivity : FlutterActivity() {\n'
+            '    fun e2eNativeChange() = 42\n'
+            '}',
       ),
     );
     check(context.statusBar.text == 'Needs release', 'status first');
@@ -523,16 +550,11 @@ Future<void> buildScenarios() async {
         return message.startsWith('Patch release');
       };
     await context.commands.executeCommand(cmdPatch);
-    check(shownContains("can't ship in a patch", kind: 'confirm'),
+    check(shownContains('may not ship in a patch', kind: 'confirm'),
         'the confirmation warns before building');
     check(
-        askedAnyway,
-        'Shorebird stops it, and the plugin asks to patch '
-        'anyway');
-    await edit(
-      'android/app/src/main/AndroidManifest.xml',
-      (text) => text.replaceFirst('<!-- e2e: a native change -->\n    ', ''),
-    );
+        askedAnyway, 'Shorebird stops it, and the plugin asks to patch anyway');
+    check(context.statusBar.text == 'Needs release', 'still Needs release');
   });
 
   await scenario('Get Started is all done', () async {

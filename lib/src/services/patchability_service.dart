@@ -216,6 +216,92 @@ class PatchabilityService {
     return baseline;
   }
 
+  /// After Shorebird patched release [version] for [platforms] without
+  /// leaving anything out, takes those platforms' native files and the
+  /// assets as they are now as the release's: Shorebird compared the builds,
+  /// so their differences don't change them. Plugin versions are taken only
+  /// when every platform of the release was patched ([everyPlatform]).
+  /// Does nothing without a baseline for [version].
+  Future<void> adoptFiles(
+    ShorebirdProject project, {
+    required String appId,
+    required String version,
+    required List<String> platforms,
+    required bool everyPlatform,
+  }) async {
+    final baseline = _store.find(project.root, appId, version);
+    if (baseline == null) {
+      return;
+    }
+    final reader = await readerFor(project);
+    final current = await reader.read();
+    final adopted = adoptedEntries(
+      baseline.fingerprint,
+      current,
+      platforms: platforms,
+      everyPlatform: everyPlatform,
+    );
+    await _store.save(
+      project.root,
+      Baseline(
+        appId: appId,
+        version: version,
+        source: baseline.source,
+        fingerprint: adopted,
+        createdAt: baseline.createdAt,
+        ref: baseline.ref,
+        commit: baseline.commit,
+        profile: baseline.profile,
+        flutterVersion: baseline.flutterVersion,
+      ),
+    );
+    await refresh(project, appId: appId);
+  }
+
+  /// [baseline] with [current]'s entries for the native folders of
+  /// [platforms], the assets, and when [everyPlatform], the packages.
+  static Fingerprint adoptedEntries(
+    Fingerprint baseline,
+    Fingerprint current, {
+    required List<String> platforms,
+    required bool everyPlatform,
+  }) {
+    final folders = {
+      for (final platform in platforms)
+        switch (platform) {
+          'aar' => 'android',
+          'ios-framework' => 'ios',
+          final other => other,
+        },
+    };
+    bool adopts(String key) {
+      if (key.startsWith(Fingerprint.assetPrefix)) {
+        return true;
+      }
+      if (key.startsWith(Fingerprint.packagePrefix)) {
+        return everyPlatform;
+      }
+      if (key.startsWith(Fingerprint.nativePrefix)) {
+        final path = key.substring(Fingerprint.nativePrefix.length);
+        return folders.contains(path.split('/').first);
+      }
+      return false;
+    }
+
+    return Fingerprint(
+      {
+        for (final MapEntry(:key, :value) in baseline.entries.entries)
+          if (!adopts(key)) key: value,
+        for (final MapEntry(:key, :value) in current.entries.entries)
+          if (adopts(key)) key: value,
+      },
+      nativePlugins: {
+        ...?baseline.nativePlugins,
+        ...?current.nativePlugins,
+      },
+    );
+  }
+
   Future<String?> _commit(ShorebirdProject project, String ref) async {
     final git = await gitFor(project);
     if (git == null) {
