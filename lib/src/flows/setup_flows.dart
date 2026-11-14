@@ -110,10 +110,9 @@ class SetupFlows {
           ),
         const QuickPickItem(label: '', isSeparator: true),
         const QuickPickItem(
-          label: 'Check for patches in app',
-          description: 'Optional',
-          tooltip: 'Adds shorebird_code_push, to show an update prompt in '
-              'your app.',
+          label: 'In-app updates',
+          tooltip: 'Optional: adds shorebird_code_push, to show an update '
+              'prompt in your app.',
           icon: 'package-plus',
           payload: cmdAddUpdater,
         ),
