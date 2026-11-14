@@ -106,15 +106,38 @@ class FingerprintReader {
     return false;
   }
 
-  /// The fingerprint of the files as they are now.
+  /// The fingerprint of the files as they are now. Files whose size and
+  /// modification time haven't changed since the last read keep their hash.
   Future<Fingerprint> read() async {
     final pubspec = Pubspec.parse(_readFile('pubspec.yaml') ?? '');
     final paths = await _workingTreeFiles(pubspec);
-    final hashes = await _hashFiles(paths);
+    final stats = await _stat(paths);
+
+    final hashes = <String, String>{};
+    final stale = <String>[];
+    for (final MapEntry(key: path, value: stat) in stats.entries) {
+      final cached = _hashes[path];
+      if (cached != null &&
+          cached.size == stat.size &&
+          cached.modified == stat.modified) {
+        hashes[path] = cached.hash;
+        continue;
+      }
+      stale.add(path);
+    }
+    hashes.addAll(await _hashFiles(stale));
+
+    _hashes
+      ..clear()
+      ..addAll({
+        for (final MapEntry(key: path, value: hash) in hashes.entries)
+          if (stats[path] case final stat?)
+            path: (size: stat.size, modified: stat.modified, hash: hash),
+      });
 
     final entries = <String, String>{};
-    for (final (index, path) in paths.indexed) {
-      final hash = hashes.elementAtOrNull(index);
+    for (final path in paths) {
+      final hash = hashes[path];
       if (hash == null) {
         continue;
       }
@@ -129,11 +152,32 @@ class FingerprintReader {
     return Fingerprint(entries, nativePlugins: _nativePlugins());
   }
 
+  /// Hashes by path from the last [read], with the size and time they had.
+  final _hashes = <String, ({int size, DateTime modified, String hash})>{};
+
+  /// Each existing file's stat; files deleted since they were listed are
+  /// left out.
+  Future<Map<String, io.FileStat>> _stat(List<String> paths) async {
+    final stats = <String, io.FileStat>{};
+    for (var start = 0; start < paths.length; start += 64) {
+      final batch = paths.skip(start).take(64).toList();
+      final results = await Future.wait(
+        batch.map((path) => io.FileStat.stat(p.join(projectRoot, path))),
+      );
+      for (final (index, stat) in results.indexed) {
+        if (stat.type == io.FileSystemEntityType.file) {
+          stats[batch[index]] = stat;
+        }
+      }
+    }
+    return stats;
+  }
+
   /// The fingerprint of the project at git [ref], such as a release tag.
   /// Null when git can't read it.
   Future<Fingerprint?> readAt(String ref) async {
     final git = this.git;
-    if (git == null) {
+    if (git == null || ref.trim().isEmpty || ref.startsWith('-')) {
       return null;
     }
 
@@ -245,6 +289,7 @@ class FingerprintReader {
   }
 
   Future<List<String>> _workingTreeFiles(Pubspec pubspec) async {
+    final assets = _assetPathspecs(pubspec);
     if (git case final git?) {
       final listed = await git([
         'ls-files',
@@ -254,38 +299,69 @@ class FingerprintReader {
         '--exclude-standard',
         '--',
         ...nativeFolders,
-        ..._assetPathspecs(pubspec),
+        ...assets,
       ]);
       if (listed.exitCode == 0) {
         return _select(
           listed.stdout.split('\u0000').where((path) => path.isNotEmpty),
           pubspec,
-        )
-            .where((path) => io.File(p.join(projectRoot, path)).existsSync())
-            .toList();
+        ).toList();
       }
     }
 
     final found = <String>[];
-    for (final folder in [...nativeFolders, ..._assetPathspecs(pubspec)]) {
-      final entity = p.join(projectRoot, folder);
-      if (io.File(entity).existsSync()) {
-        found.add(folder);
-        continue;
+    for (final folder in nativeFolders) {
+      await _walk(folder, found, maxDepth: null);
+    }
+    for (final asset in assets) {
+      // A folder entry bundles its files and their 2.0x/ variants only.
+      await _walk(asset, found, maxDepth: 2);
+    }
+    return _select(found, pubspec).toList();
+  }
+
+  /// Adds the files under [relative] to [found], without going into the
+  /// folders a build or a tool fills, nor following links.
+  Future<void> _walk(
+    String relative,
+    List<String> found, {
+    required int? maxDepth,
+  }) async {
+    final path = p.join(projectRoot, relative);
+    final type = await io.FileSystemEntity.type(path, followLinks: false);
+    if (type == io.FileSystemEntityType.file) {
+      found.add(p.posix.joinAll(p.split(relative)));
+      return;
+    }
+    if (type != io.FileSystemEntityType.directory) {
+      return;
+    }
+
+    Future<void> visit(io.Directory directory, int depth) async {
+      final List<io.FileSystemEntity> children;
+      try {
+        children = await directory.list(followLinks: false).toList();
+      } on io.FileSystemException {
+        return;
       }
-      final directory = io.Directory(entity);
-      if (!directory.existsSync()) {
-        continue;
-      }
-      for (final file in directory.listSync(recursive: true)) {
-        if (file is io.File) {
+      for (final child in children) {
+        final name = p.basename(child.path);
+        if (child is io.File) {
           found.add(
-            p.posix.joinAll(p.split(p.relative(file.path, from: projectRoot))),
+            p.posix.joinAll(p.split(p.relative(child.path, from: projectRoot))),
           );
+          continue;
+        }
+        if (child is! io.Directory || _ignoredFolders.contains(name)) {
+          continue;
+        }
+        if (maxDepth == null || depth + 1 < maxDepth) {
+          await visit(child, depth + 1);
         }
       }
     }
-    return _select(found, pubspec).toList();
+
+    await visit(io.Directory(path), 0);
   }
 
   Iterable<String> _select(Iterable<String> paths, Pubspec pubspec) =>
@@ -308,31 +384,63 @@ class FingerprintReader {
             },
       ];
 
-  /// Each file's git blob id, with git's filters (line endings) when in a
-  /// repository, else hashed here.
-  Future<List<String>> _hashFiles(List<String> paths) async {
+  /// Each file's git blob id, by path, with git's filters (line endings)
+  /// in a repository, else hashed here. Files that can't be read are left
+  /// out.
+  Future<Map<String, String>> _hashFiles(List<String> paths) async {
     if (paths.isEmpty) {
-      return const [];
+      return const {};
     }
+    final hashable = paths.where((path) => !path.contains('\n')).toList();
     if (git case final git?) {
       final hashed = await git(
         ['hash-object', '--stdin-paths'],
-        stdin: '${paths.join('\n')}\n',
+        stdin: '${hashable.join('\n')}\n',
       );
       final hashes = const LineSplitter().convert(hashed.stdout.trim());
-      if (hashed.exitCode == 0 && hashes.length == paths.length) {
-        return hashes;
+      if (hashed.exitCode == 0 && hashes.length == hashable.length) {
+        return {
+          for (final (index, path) in hashable.indexed) path: hashes[index],
+        };
       }
     }
-    return [
-      for (final path in paths)
-        blobId(io.File(p.join(projectRoot, path)).readAsBytesSync()),
-    ];
+
+    final hashes = <String, String>{};
+    for (final path in hashable) {
+      if (await blobIdOf(io.File(p.join(projectRoot, path))) case final hash?) {
+        hashes[path] = hash;
+      }
+    }
+    return hashes;
   }
 
   /// Git's id for a file with [bytes].
-  static String blobId(List<int> bytes) => sha1.convert(
-      [...utf8.encode('blob ${bytes.length}\u0000'), ...bytes]).toString();
+  static String blobId(List<int> bytes) {
+    final output = _DigestSink();
+    sha1.startChunkedConversion(output)
+      ..add(utf8.encode('blob ${bytes.length}\u0000'))
+      ..add(bytes)
+      ..close();
+    return output.value.toString();
+  }
+
+  /// Git's id for [file], read in chunks so a large asset never sits in
+  /// memory whole; null when it can't be read.
+  static Future<String?> blobIdOf(io.File file) async {
+    try {
+      final length = await file.length();
+      final output = _DigestSink();
+      final input = sha1.startChunkedConversion(output)
+        ..add(utf8.encode('blob $length\u0000'));
+      await for (final chunk in file.openRead()) {
+        input.add(chunk);
+      }
+      input.close();
+      return output.value.toString();
+    } on io.FileSystemException {
+      return null;
+    }
+  }
 
   static Future<String?> _show(GitRun git, String ref, String path) async {
     final shown = await git(['show', '$ref:./$path']);
@@ -343,10 +451,24 @@ class FingerprintReader {
   }
 
   String? _readFile(String path) {
-    final file = io.File(p.join(projectRoot, path));
-    if (!file.existsSync()) {
+    try {
+      final file = io.File(p.join(projectRoot, path));
+      if (!file.existsSync()) {
+        return null;
+      }
+      return utf8.decode(file.readAsBytesSync(), allowMalformed: true);
+    } on io.FileSystemException {
       return null;
     }
-    return file.readAsStringSync();
   }
+}
+
+class _DigestSink implements Sink<Digest> {
+  late Digest value;
+
+  @override
+  void add(Digest data) => value = data;
+
+  @override
+  void close() {}
 }
