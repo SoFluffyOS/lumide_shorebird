@@ -1,0 +1,12 @@
+# Changelog
+
+## 1.0.0
+
+> Requires Lumide 0.25.0 or later.
+
+- Initial release of Shorebird code push for Lumide IDE.
+- See whether your code can ship as a patch, in the status bar and on the changed files: native files, plugins with native code and assets, compared with your release by a fingerprint kept when you release from Lumide, found from a git tag, or picked by you.
+- Release with your project's Flutter and a run configuration's flavor, entry point and dart-defines; patch with the same build to a track, with a rollout; patch anyway without the changes Shorebird blocks.
+- Check a patch with a dry run, preview a release on a device, and open your app in the Shorebird console.
+- `shorebird.yaml`, `pubspec.yaml` and `shorebird doctor` problems in Problems, on the file and line they're about.
+- Log in, log out, choose a flavor, and set up Shorebird in a Flutter app.
