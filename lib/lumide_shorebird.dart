@@ -6,6 +6,7 @@ export 'src/baselines/baseline_store.dart';
 export 'src/cli/android_sdk.dart';
 export 'src/cli/shorebird_account.dart';
 export 'src/cli/shorebird_cli.dart';
+export 'src/cli/shorebird_flutter.dart';
 export 'src/cli/shorebird_release.dart';
 export 'src/cli/shorebird_result.dart';
 export 'src/constants.dart';

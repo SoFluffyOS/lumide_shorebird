@@ -1,5 +1,8 @@
+import 'dart:io' as io;
+
 import 'package:lumide_api/lumide_api.dart';
 import 'package:lumide_shorebird/src/baselines/baseline.dart';
+import 'package:lumide_shorebird/src/cli/shorebird_flutter.dart';
 import 'package:lumide_shorebird/src/cli/shorebird_release.dart';
 import 'package:lumide_shorebird/src/cli/shorebird_result.dart';
 import 'package:lumide_shorebird/src/constants.dart';
@@ -56,6 +59,10 @@ class ReleaseFlows {
       title: 'Shorebird: Finding Flutter',
       task: (_) => _controller.flutterVersions.resolve(project),
     );
+    if (flutter.argument == null &&
+        !await _dartFits(project, revision: null, forRelease: null)) {
+      return;
+    }
     final confirmed = await _window.showConfirmDialog(
       [
         'Release $version for ${platforms.map(platformName).join(' and ')}?',
@@ -110,7 +117,7 @@ class ReleaseFlows {
           'to the stores, then patch it with Shorebird: Patch.',
         );
       case final ShorebirdFailure failure:
-        await _sayFailure('The release failed.', failure);
+        await _sayFailure('The release failed.', failure, build: true);
     }
   }
 
@@ -222,7 +229,7 @@ class ReleaseFlows {
           }}',
         );
       case final ShorebirdFailure failure:
-        await _sayFailure('The patch failed.', failure);
+        await _sayFailure('The patch failed.', failure, build: true);
     }
   }
 
@@ -270,7 +277,10 @@ class ReleaseFlows {
           return;
         case final ShorebirdFailure failure:
           ok = false;
-          lines.add('${platformName(platform)}: ${failure.fullMessage}');
+          lines.add(
+            '${platformName(platform)}: '
+            '${_controller.runner.lastCause ?? failure.fullMessage}',
+          );
       }
     }
     await _say(
@@ -363,6 +373,14 @@ class ReleaseFlows {
       return null;
     }
 
+    if (!await _dartFits(
+      project,
+      revision: release.flutterRevision,
+      forRelease: release.version,
+    )) {
+      return null;
+    }
+
     final changes = switch (baseline) {
       final baseline? =>
         (await (await _controller.patchability.readerFor(project)).read())
@@ -393,12 +411,76 @@ class ReleaseFlows {
   Future<void> _say(String message, {MessageType type = MessageType.info}) =>
       _window.showMessage(message, title: pluginName, type: type);
 
-  Future<void> _sayFailure(String what, ShorebirdFailure failure) async {
+  /// Whether [project]'s Dart constraint allows the Dart of the Flutter
+  /// Shorebird builds with: Flutter [revision] for a patch to release
+  /// [forRelease], else Shorebird's default. When it doesn't, the build
+  /// would fail in `pub get` after downloads: says so, and offers to lower
+  /// the constraint.
+  Future<bool> _dartFits(
+    ShorebirdProject project, {
+    required String? revision,
+    required String? forRelease,
+  }) async {
+    final executable = _controller.cli.executable;
+    if (executable == null) {
+      return true;
+    }
+    final flutter = ShorebirdFlutter.resolve(executable, revision: revision);
+    final pubspec = project.pubspec;
+    if (flutter == null || pubspec.allowsDart(flutter.dart)) {
+      return true;
+    }
+
+    final which = switch (forRelease) {
+      final version? => 'Release $version was built with Flutter '
+          '${flutter.flutter} (Dart ${flutter.dart}), and its patches are too',
+      null => "Shorebird's newest Flutter is ${flutter.flutter} "
+          '(Dart ${flutter.dart})',
+    };
+    final lower = await _window.showConfirmDialog(
+      '$which, but pubspec.yaml asks for Dart ${pubspec.dartConstraint}, '
+      'so the build would fail.\n\n'
+      'Lower it to the Dart Shorebird has? Your code must not use newer Dart '
+      'features.',
+      title: pluginName,
+    );
+    if (!lower) {
+      return false;
+    }
+
+    final file = io.File(project.pubspecPath);
+    final lowered = pubspec.withDartFloor(
+      file.readAsStringSync(),
+      flutter.dart,
+    );
+    if (lowered == null) {
+      return false;
+    }
+    file.writeAsStringSync(lowered);
+    project.reload();
+    return true;
+  }
+
+  /// Says [what] failed; for a [build], with the line of its output that
+  /// says why.
+  Future<void> _sayFailure(
+    String what,
+    ShorebirdFailure failure, {
+    bool build = false,
+  }) async {
     if (failure.code == 'cancelled') {
       return;
     }
+    final cause = switch (build) {
+      true => _controller.runner.lastCause,
+      false => null,
+    };
     await _say(
-      '$what ${failure.fullMessage}',
+      switch (cause) {
+        final cause? => '$what $cause\n\nThe Shorebird output has the '
+            'details.',
+        null => '$what ${failure.fullMessage}',
+      },
       type: MessageType.error,
     );
   }

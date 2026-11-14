@@ -64,8 +64,12 @@ QuickPickItem? Function(List<QuickPickItem>, String?) pick(
       for (final MapEntry(key: hint, value: label) in byPlaceholder.entries) {
         if (placeholder?.contains(hint) ?? false) {
           return items
-              .where((item) => !item.isSeparator && item.label.contains(label))
-              .firstOrNull;
+                  .where((item) => !item.isSeparator && item.label == label)
+                  .firstOrNull ??
+              items
+                  .where(
+                      (item) => !item.isSeparator && item.label.contains(label))
+                  .firstOrNull;
         }
       }
       throw StateError('No scripted answer for the pick "$placeholder"');
@@ -442,8 +446,14 @@ Future<void> buildScenarios() async {
   await scenario('release for Android (a real build)', () async {
     context.window
       ..onQuickPick = pick({'Release for': 'Android'})
-      ..onConfirm = (message) => message.startsWith('Release 1.0.0+1');
+      ..onConfirm = (message) =>
+          message.startsWith('Release 1.0.0+1') ||
+          message.contains('asks for Dart');
     await context.commands.executeCommand(cmdRelease);
+    check(
+      shownContains('asks for Dart', kind: 'confirm'),
+      "a Dart constraint Shorebird's Flutter can't meet is caught first",
+    );
     check(shownContains('Release 1.0.0+1 is on Shorebird', kind: 'message'),
         'released');
     check(

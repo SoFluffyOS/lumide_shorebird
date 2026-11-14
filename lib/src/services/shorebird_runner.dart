@@ -16,6 +16,10 @@ class ShorebirdRunner {
   LumideOutputChannel? _output;
   final _busy = <String>{};
 
+  /// The line that says why the last run failed, from its output: pub's
+  /// "Because …", Gradle's "What went wrong", an error line.
+  String? lastCause;
+
   /// Whether a run is going in [project].
   bool isBusy(ShorebirdProject project) => _busy.contains(project.root);
 
@@ -68,6 +72,8 @@ class ShorebirdRunner {
     void Function(String text)? onOutput,
   ) async {
     var lastReport = DateTime.fromMillisecondsSinceEpoch(0);
+    final tail = <String>[];
+    lastCause = null;
     final process = await _cli.start(
       arguments,
       workingDirectory: project.root,
@@ -75,6 +81,10 @@ class ShorebirdRunner {
         final clean = stripAnsi(text).replaceAll('\r', '\n');
         unawaited(channel.append(clean));
         onOutput?.call(clean);
+        tail.addAll(clean.split('\n').where((line) => line.trim().isNotEmpty));
+        if (tail.length > 200) {
+          tail.removeRange(0, tail.length - 200);
+        }
 
         final now = DateTime.now();
         final line = clean
@@ -98,10 +108,39 @@ class ShorebirdRunner {
       await process.cancel();
     }
     final result = await process.result;
+    if (result is ShorebirdFailure) {
+      lastCause = causeIn(tail);
+    }
     if (process.cancelled) {
       return const ShorebirdFailure(code: 'cancelled', message: 'Stopped.');
     }
     return result;
+  }
+
+  /// The line of [lines], a failed build's output, that says why.
+  static String? causeIn(List<String> lines) {
+    final trimmed = [for (final line in lines) line.trim()];
+    for (final (index, line) in trimmed.indexed) {
+      if (line.startsWith('Because ') && line.contains('failed')) {
+        return line;
+      }
+      if (line == '* What went wrong:') {
+        return [
+          for (final next in trimmed.skip(index + 1).take(3))
+            if (!next.startsWith('*') && next.isNotEmpty) next,
+        ].join(' ');
+      }
+    }
+    final error = trimmed.lastWhere(
+      (line) =>
+          RegExp(r'^(error|Error|ERROR)\b').hasMatch(line) ||
+          line.contains(': error:'),
+      orElse: () => '',
+    );
+    return switch (error) {
+      '' => null,
+      _ => error,
+    };
   }
 
   /// Shorebird builds with its own Flutter, which leaves the project's

@@ -1,5 +1,6 @@
 import 'package:lumide_api/lumide_api.dart';
 import 'package:lumide_shorebird/src/project/shorebird_yaml.dart';
+import 'package:pub_semver/pub_semver.dart';
 import 'package:source_span/source_span.dart';
 import 'package:yaml/yaml.dart';
 
@@ -13,7 +14,51 @@ class Pubspec {
     this.fonts = const [],
     this.dependencyLines = const {},
     this.problems = const [],
+    this.dartConstraint,
+    this.dartConstraintSpan,
   });
+
+  /// `environment › sdk`, such as `^3.14.0`.
+  final String? dartConstraint;
+
+  /// Where [dartConstraint] is in the file, to rewrite it.
+  final SourceSpan? dartConstraintSpan;
+
+  /// Whether [dartConstraint] allows Dart [version]; true when either
+  /// can't be read.
+  bool allowsDart(String version) {
+    final constraint = dartConstraint;
+    if (constraint == null) {
+      return true;
+    }
+    try {
+      return VersionConstraint.parse(constraint).allows(Version.parse(version));
+    } on FormatException {
+      return true;
+    }
+  }
+
+  /// [source] with `environment › sdk` set to `^<major>.<minor>.0` of Dart
+  /// [version]; null when it has no such line.
+  String? withDartFloor(String source, String version) {
+    final span = dartConstraintSpan;
+    final Version parsed;
+    try {
+      parsed = Version.parse(version);
+    } on FormatException {
+      return null;
+    }
+    if (span == null) {
+      return null;
+    }
+    final floor = '^${parsed.major}.${parsed.minor}.0';
+    final quoted = switch (span.text.trimLeft()) {
+      final text when text.startsWith("'") => "'$floor'",
+      final text when text.startsWith('"') => '"$floor"',
+      _ => floor,
+    };
+    return source.replaceRange(span.start.offset, span.end.offset, quoted);
+  }
 
   final String? name;
 
@@ -102,6 +147,10 @@ class Pubspec {
     ];
 
     final dependencies = root.nodes['dependencies'];
+    final sdkNode = switch (root.nodes['environment']) {
+      final YamlMap environment => environment.nodes['sdk'],
+      _ => null,
+    };
     return Pubspec(
       name: switch (root.nodes['name']?.value) {
         final String name => name,
@@ -120,6 +169,11 @@ class Pubspec {
       fonts: fonts,
       dependencyLines: dependencyLines,
       problems: problems,
+      dartConstraint: switch (sdkNode?.value) {
+        final String constraint => constraint,
+        _ => null,
+      },
+      dartConstraintSpan: sdkNode?.span,
     );
   }
 
