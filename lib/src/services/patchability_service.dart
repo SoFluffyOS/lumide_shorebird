@@ -341,15 +341,40 @@ class PatchabilityService {
             ChangeType.removed => 'was removed',
             ChangeType.changed => 'changed (${change.versionChange})',
           };
-          final message = '${change.name} has native code and $what since '
+          final declared = declaringPackage(project, change.name);
+          final which = switch (declared) {
+            final declared? when declared != change.name =>
+              '${change.name} (from $declared)',
+            _ => change.name,
+          };
+          final message = '$which has native code and $what since '
               "$release. A patch can't ship it: release a new version.";
-          final (path, line) = _packageLine(project, change.name, readLock);
+          final (path, line) =
+              _packageLine(project, declared ?? change.name, readLock);
           add(path, line, message, LumideDiagnosticSeverity.warning);
         case ChangeKind.native || ChangeKind.asset:
           break;
       }
     }
     return diagnostics;
+  }
+
+  /// The dependency in `pubspec.yaml` that brings [package] in: itself, or
+  /// for a platform package such as `url_launcher_android`, the plugin it
+  /// implements, `url_launcher`. Null when neither is declared.
+  static String? declaringPackage(ShorebirdProject project, String package) {
+    final declared = project.pubspec.dependencyLines;
+    var name = package;
+    while (true) {
+      if (declared.containsKey(name)) {
+        return name;
+      }
+      final cut = name.lastIndexOf('_');
+      if (cut <= 0) {
+        return null;
+      }
+      name = name.substring(0, cut);
+    }
   }
 
   /// Where [package] is declared: its line in `pubspec.yaml`, else in

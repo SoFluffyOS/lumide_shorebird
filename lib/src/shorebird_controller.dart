@@ -67,7 +67,7 @@ class ShorebirdController {
   final _doctorTimers = <String, Timer>{};
   final _doctorPaths = <String, Set<String>>{};
   final _autoBaselineTried = <String, DateTime>{};
-  final _doctorsRunning = <String>{};
+  final _doctorsRunning = <String, Future<ShorebirdResult>>{};
   final _configPublished = <String, String>{};
   Future<void>? _discovering;
   var _discoverAgain = false;
@@ -411,15 +411,18 @@ class ShorebirdController {
       }
       return;
     }
-    if (!_doctorsRunning.add(project.root)) {
-      return;
-    }
+    // A run already going, such as the one at start-up, answers this one.
+    final running = _doctorsRunning[project.root];
+    final run = running ?? cli.run(['doctor'], workingDirectory: project.root);
+    _doctorsRunning[project.root] = run;
 
     final ShorebirdResult result;
     try {
-      result = await cli.run(['doctor'], workingDirectory: project.root);
+      result = await run;
     } finally {
-      _doctorsRunning.remove(project.root);
+      if (running == null) {
+        _doctorsRunning.remove(project.root)?.ignore();
+      }
     }
     if (_disposed) {
       return;

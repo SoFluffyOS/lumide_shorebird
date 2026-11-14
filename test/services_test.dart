@@ -357,6 +357,14 @@ dependencies:
         "1.2.0+5. A patch can't ship it: release a new version.",
       );
       expect(diagnostics[uri('pubspec.yaml')]?.single.startLine, 2);
+      expect(
+        PatchabilityService.declaringPackage(project, 'camera_android'),
+        'camera',
+      );
+      expect(
+        PatchabilityService.declaringPackage(project, 'path_provider'),
+        isNull,
+      );
       expect(diagnostics[uri('pubspec.lock')]?.single.startLine, 1);
     });
   });
