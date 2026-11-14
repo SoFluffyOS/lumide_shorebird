@@ -16,7 +16,42 @@ class Pubspec {
     this.problems = const [],
     this.dartConstraint,
     this.dartConstraintSpan,
+    this.versionSpan,
   });
+
+  /// Where [version] is in the file, to bump it.
+  final SourceSpan? versionSpan;
+
+  /// The version after [version]: the build number plus one, such as
+  /// `1.2.0+6` after `1.2.0+5`, or the patch version plus one without a
+  /// build number. Null when [version] isn't one.
+  static String? nextVersion(String version) {
+    final Version parsed;
+    try {
+      parsed = Version.parse(version);
+    } on FormatException {
+      return null;
+    }
+    final build = parsed.build;
+    if (build.length == 1 && build.single is int) {
+      return '${parsed.major}.${parsed.minor}.${parsed.patch}'
+          '${switch (parsed.preRelease) {
+        [] => '',
+        final pre => '-${pre.join('.')}',
+      }}'
+          '+${(build.single as int) + 1}';
+    }
+    return parsed.nextPatch.toString();
+  }
+
+  /// [source] with its version set to [version]; null without a version.
+  String? withVersion(String source, String version) {
+    final span = versionSpan;
+    if (span == null) {
+      return null;
+    }
+    return source.replaceRange(span.start.offset, span.end.offset, version);
+  }
 
   /// `environment › sdk`, such as `^3.14.0`.
   final String? dartConstraint;
@@ -174,6 +209,7 @@ class Pubspec {
         _ => null,
       },
       dartConstraintSpan: sdkNode?.span,
+      versionSpan: root.nodes['version']?.span,
     );
   }
 

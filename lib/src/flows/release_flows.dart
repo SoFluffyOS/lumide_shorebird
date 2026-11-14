@@ -9,6 +9,7 @@ import 'package:lumide_shorebird/src/constants.dart';
 import 'package:lumide_shorebird/src/fingerprint/fingerprint.dart';
 import 'package:lumide_shorebird/src/flows/pickers.dart';
 import 'package:lumide_shorebird/src/project/build_profile.dart';
+import 'package:lumide_shorebird/src/project/pubspec.dart';
 import 'package:lumide_shorebird/src/project/shorebird_project.dart';
 import 'package:lumide_shorebird/src/shorebird_controller.dart';
 
@@ -29,7 +30,7 @@ class ReleaseFlows {
     if (project == null || !await _controller.ensureReady()) {
       return;
     }
-    final version = project.pubspec.version;
+    var version = project.pubspec.version;
     if (version == null) {
       await _say(
         'Add a version to pubspec.yaml, such as 1.0.0+1: it names the '
@@ -54,6 +55,17 @@ class ReleaseFlows {
     if (profile == null) {
       return;
     }
+
+    final next = await _unreleasedVersion(
+      project,
+      version,
+      platforms: platforms,
+      flavor: profile.flavor ?? flavor,
+    );
+    if (next == null) {
+      return;
+    }
+    version = next;
 
     final flutter = await _window.withProgress(
       title: 'Shorebird: Finding Flutter',
@@ -425,6 +437,62 @@ class ReleaseFlows {
 
   Future<void> _say(String message, {MessageType type = MessageType.info}) =>
       _window.showMessage(message, title: pluginName, type: type);
+
+  /// [version], or when it is already released for one of [platforms], the
+  /// next version, once the user agrees to write it to pubspec.yaml. Null to
+  /// stop.
+  Future<String?> _unreleasedVersion(
+    ShorebirdProject project,
+    String version, {
+    required List<String> platforms,
+    required String? flavor,
+  }) async {
+    final (releases, _) = await _window.withProgress(
+      title: 'Shorebird: Loading releases',
+      task: (_) => _controller.releases.list(
+        project,
+        flavor: flavor,
+        refresh: true,
+      ),
+    );
+    final released =
+        releases?.where((release) => release.version == version).firstOrNull;
+    final taken = [
+      for (final platform in platforms)
+        if (released?.activePlatforms.contains(platform) ?? false) platform,
+    ];
+    if (taken.isEmpty) {
+      return version;
+    }
+
+    final next = Pubspec.nextVersion(version);
+    final source = io.File(project.pubspecPath).readAsStringSync();
+    final bumped = switch (next) {
+      final next? => project.pubspec.withVersion(source, next),
+      null => null,
+    };
+    if (next == null || bumped == null) {
+      await _say(
+        '$version is already released for '
+        '${taken.map(platformName).join(' and ')}. Raise the version in '
+        'pubspec.yaml, then release again.',
+        type: MessageType.warning,
+      );
+      return null;
+    }
+    final bump = await _window.showConfirmDialog(
+      '$version is already released for '
+      '${taken.map(platformName).join(' and ')}, and a version is released '
+      'once.\n\nRelease $next instead? It goes into pubspec.yaml.',
+      title: pluginName,
+    );
+    if (!bump) {
+      return null;
+    }
+    io.File(project.pubspecPath).writeAsStringSync(bumped);
+    project.reload();
+    return next;
+  }
 
   /// Whether [project]'s Dart constraint allows the Dart of the Flutter
   /// Shorebird builds with: Flutter [revision] for a patch to release

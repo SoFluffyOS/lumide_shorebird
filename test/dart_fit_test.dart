@@ -83,4 +83,17 @@ dependencies:
     );
     expect(ShorebirdRunner.causeIn(['all good']), isNull);
   });
+
+  test('the next version bumps the build number, else the patch', () {
+    expect(Pubspec.nextVersion('1.2.0+5'), '1.2.0+6');
+    expect(Pubspec.nextVersion('1.2.0'), '1.2.1');
+    expect(Pubspec.nextVersion('2.0.0-beta.1+3'), '2.0.0-beta.1+4');
+    expect(Pubspec.nextVersion('not a version'), isNull);
+
+    const source = 'name: app\nversion: 1.0.0+1\n';
+    expect(
+      Pubspec.parse(source).withVersion(source, '1.0.0+2'),
+      'name: app\nversion: 1.0.0+2\n',
+    );
+  });
 }
