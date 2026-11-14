@@ -8,6 +8,23 @@ A patch can only change Dart code. Native code, plugins and assets ship with the
 
 ## Features
 
+### 👋 New to Shorebird? Start here
+Open a Flutter app and click the 🐦 in the status bar, or run **Shorebird: Get Started**. Five steps, each done in Lumide:
+
+1. **Install Shorebird** with its official installer, in a terminal. The plugin notices when it's ready.
+2. **Sign in**. Your browser opens; new here, you create a free account there.
+3. **Add Shorebird to your app**: name it, pick your organization, done. No prompts in a terminal.
+4. **Make your first release**, and ship that build to the stores.
+5. **Ship your first patch**: change some Dart code, patch to staging, preview it.
+
+**How code push works** explains releases, patches and tracks in one screen. Starting fresh? **New Project › Flutter › App with Shorebird** creates the app and sets up Shorebird in one go.
+
+The plugin also tells you the things everyone trips on, right when they matter:
+- Runs from Lumide are debug builds: they never get patches.
+- A patch shows from the app's **second** start.
+- iOS previews need a real device; the Simulator never gets patches.
+- Distributing from Xcode? Uncheck "Manage Version and Build Number".
+
 ### 🐦 Patchable or not, at a glance
 - **Status bar**: `Patchable` or `Needs release`, compared with your app's release. Hover for what changed, click for the Shorebird menu.
 - **On the files**: a warning on each native file changed since the release, on each plugin with native code that changed version, and a note on each asset a patch leaves out.
@@ -38,6 +55,9 @@ After a Shorebird build, the plugin runs `flutter pub get` with your project's F
 | Command ID | Title | Description |
 |---|---|---|
 | `shorebird.menu` | **Shorebird: Menu** | Everything below, from the status bar |
+| `shorebird.getStarted` | **Shorebird: Get Started** | The setup steps, and how code push works |
+| `shorebird.install` | **Shorebird: Install** | The official installer, in a terminal |
+| `shorebird.addUpdater` | **Shorebird: Check for Patches in the App** | Adds `shorebird_code_push`, for an in-app update prompt |
 | `shorebird.release` | **Shorebird: Release** | `shorebird release` for your platforms, build and Flutter |
 | `shorebird.patch` | **Shorebird: Patch** | `shorebird patch` for a release, to a track |
 | `shorebird.checkPatch` | **Shorebird: Check Patch** | `shorebird patch --dry-run` for each platform |
@@ -47,10 +67,17 @@ After a Shorebird build, the plugin runs `flutter pub get` with your project's F
 | `shorebird.chooseFlavor` | **Shorebird: Choose Flavor** | Which flavor's app the status bar and commands use |
 | `shorebird.doctor` | **Shorebird: Doctor** | `shorebird doctor`, with its issues in Problems |
 | `shorebird.doctorFix` | **Shorebird: Fix with Doctor** | `shorebird doctor --fix` in a terminal |
-| `shorebird.init` | **Shorebird: Init** | `shorebird init` in a terminal |
-| `shorebird.login` | **Shorebird: Log In** | `shorebird login` in a terminal |
+| `shorebird.init` | **Shorebird: Init** | Adds Shorebird to the app, asking for its name and organization |
+| `shorebird.login` | **Shorebird: Log In** | Signs in through your browser, or with a code when there's none |
 | `shorebird.logout` | **Shorebird: Log Out** | `shorebird logout` |
 | `shorebird.openConsole` | **Shorebird: Open Console** | Your app in the Shorebird console |
+
+## Snippets
+
+With `shorebird_code_push` in your app, type in a Dart file:
+- `shorebirdUpdate`: check a track for a patch and download it.
+- `shorebirdRestartRequired`: whether a downloaded patch waits for the next start.
+- `shorebirdPatchNumber`: the patch the app runs.
 
 ## Settings
 
@@ -62,9 +89,9 @@ After a Shorebird build, the plugin runs `flutter pub get` with your project's F
 ## Requirements
 
 - **Lumide 0.25.0** or later.
-- **Shorebird CLI 1.6.139** or later for rollouts, and any recent one for the rest: [install it](https://docs.shorebird.dev/getting-started/). Without it, the plugin says how.
+- **Shorebird CLI**: the plugin installs it for you. Rollouts need 1.6.139 or later.
 - **git** for comparing with release tags. Without a repository, the plugin compares with releases made in Lumide.
 
-The plugin starts for a workspace with a `shorebird.yaml`, at its root or in a folder of a monorepo. Run **Shorebird: Init** to set up a Flutter app.
+The plugin starts for Flutter apps, at the workspace's root or in a folder of a monorepo. In an app without Shorebird, it only shows the 🐦; pick **Not for this app** to hide it there.
 
 ## Happy Coding 🦊
