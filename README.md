@@ -41,6 +41,11 @@ The release's fingerprint comes from:
 - **Patch** to `staging`, `beta`, `stable` or your own track, with a rollout percentage.
 - **Blocked patch?** When Shorebird stops a patch for native or asset changes, you see why and can patch anyway without them.
 - **Check Patch**: a dry run that says what blocks a patch, and how much code an iOS patch shares with the release.
+- **Caught before the build**, not after the downloads:
+  - Your app asks for a newer Dart than Shorebird's Flutter has, as an app made with the latest Flutter does. The plugin offers to lower the constraint.
+  - The version in `pubspec.yaml` is already released for that platform. The plugin offers the next one.
+- **A failed build says why**: the line of its output that matters, such as pub's "Because …" or Gradle's "What went wrong".
+- **Shorebird has the last word**: when a patch goes through, a change that didn't touch the build (a comment, unused code) stops showing as "Needs release".
 - **Preview** a release with a track's patch on a device, in a terminal with the app's logs.
 
 ### 🩺 Setup problems in Problems
@@ -48,7 +53,19 @@ The release's fingerprint comes from:
 - **pubspec.yaml**: `shorebird.yaml` missing from the assets.
 - **shorebird doctor**: the Android `INTERNET` permission, Xcode `FLUTTER_*` overrides, macOS entitlements and more, on the file and line they're about. It runs again when you save those files.
 
-After a Shorebird build, the plugin runs `flutter pub get` with your project's Flutter, so the analyzer stays on the right SDK.
+After a Shorebird build, the plugin runs `flutter pub get` with your project's Flutter, so the analyzer stays on the right SDK. When `ANDROID_HOME` isn't set, it passes Shorebird the Android SDK Flutter would use, so Gradle finds it.
+
+## Development
+
+`dart test` runs the unit tests. `tool/e2e/run.dart` runs the plugin end to end against the real Shorebird CLI, on a copy of an app that `shorebird init` set up:
+
+```bash
+dart run tool/e2e/run.dart ~/Projects/my_app                 # no builds
+dart run tool/e2e/run.dart ~/Projects/my_app --builds        # release and patch for Android
+dart run tool/e2e/run.dart ~/Projects/my_app --builds --only "native change"
+```
+
+With `--builds`, it releases and patches the app on its Shorebird account.
 
 ## Commands
 
