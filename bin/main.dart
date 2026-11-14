@@ -1,8 +1,18 @@
+import 'dart:async';
+import 'dart:io' as io;
+
 import 'package:lumide_api/lumide_api.dart';
 import 'package:lumide_shorebird/lumide_shorebird.dart';
 import 'package:path/path.dart' as p;
 
-void main() => ShorebirdPlugin().run();
+/// Runs the plugin. An error nothing caught is logged, never the end of the
+/// plugin.
+void main() => runZonedGuarded(
+      () => ShorebirdPlugin().run(),
+      (error, stackTrace) => io.stderr.writeln(
+        '[lumide_shorebird] Uncaught: $error\n$stackTrace',
+      ),
+    );
 
 /// Shorebird code push: whether the code can ship as a patch, Shorebird's
 /// problems on the files they're about, and release, patch and preview.

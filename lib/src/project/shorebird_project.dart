@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io' as io;
 
 import 'package:lumide_shorebird/src/project/build_profile.dart';
@@ -38,15 +39,14 @@ class ShorebirdProject {
   /// Whether [root] is a Flutter app Shorebird can be set up in: a Flutter
   /// pubspec, `lib/main.dart`, and an Android or iOS folder.
   static bool isFlutterApp(String root) {
-    final pubspec = io.File(p.join(root, 'pubspec.yaml'));
-    if (!pubspec.existsSync() ||
-        !io.File(p.join(root, 'lib', 'main.dart')).existsSync()) {
+    final pubspec = p.join(root, 'pubspec.yaml');
+    if (!io.File(p.join(root, 'lib', 'main.dart')).existsSync()) {
       return false;
     }
     final hasMobile = ['android', 'ios'].any(
       (platform) => io.Directory(p.join(root, platform)).existsSync(),
     );
-    return hasMobile && Pubspec.parse(pubspec.readAsStringSync()).isFlutter;
+    return hasMobile && Pubspec.parse(_read(pubspec) ?? '').isFlutter;
   }
 
   /// Reads `shorebird.yaml` and `pubspec.yaml` again.
@@ -66,10 +66,14 @@ class ShorebirdProject {
       BuildProfile.read(root, workspaceFolder: workspaceFolder);
 
   static String? _read(String path) {
-    final file = io.File(path);
-    if (!file.existsSync()) {
+    try {
+      final file = io.File(path);
+      if (!file.existsSync()) {
+        return null;
+      }
+      return utf8.decode(file.readAsBytesSync(), allowMalformed: true);
+    } on io.FileSystemException {
       return null;
     }
-    return file.readAsStringSync();
   }
 }

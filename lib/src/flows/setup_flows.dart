@@ -14,7 +14,7 @@ class SetupFlows {
   SetupFlows(this._controller);
 
   final ShorebirdController _controller;
-  Timer? _installWatch;
+  LumideDisposable? _installWatch;
 
   LumideContext get _context => _controller.context;
   LumideWindow get _window => _context.window;
@@ -207,42 +207,57 @@ class SetupFlows {
     }
 
     final terminal = await _window.createTerminal(name: 'Install Shorebird');
+    _watchInstall(terminal);
     await terminal.sendText(switch (io.Platform.isWindows) {
       true => installCommandWindows,
       false => installCommandUnix,
     });
     await terminal.show();
-    _watchInstall();
   }
 
-  void _watchInstall() {
-    _installWatch?.cancel();
-    final started = DateTime.now();
-    _installWatch = Timer.periodic(const Duration(seconds: 3), (timer) async {
-      if (DateTime.now().difference(started) > const Duration(minutes: 20)) {
-        timer.cancel();
+  /// Follows the installer's output: it ends with "Shorebird has been
+  /// installed!", or an "Error:" line.
+  void _watchInstall(LumideTerminal terminal) {
+    _installWatch?.dispose();
+    var tail = '';
+    var done = false;
+    _installWatch = terminal.onData((data) {
+      if (done) {
         return;
       }
-      final path = await _controller.cli.locate();
-      if (path == null) {
-        return;
+      tail = stripAnsi('$tail$data');
+      if (tail.length > 4096) {
+        tail = tail.substring(tail.length - 4096);
       }
 
-      // The installer clones Shorebird, then sets up its Flutter; it's
-      // ready once it answers.
-      final version = await _controller.cli.run(
-        ['--version'],
-        workingDirectory: io.Directory.systemTemp.path,
-      );
-      if (version is! ShorebirdSuccess) {
+      if (tail.contains('Shorebird has been installed')) {
+        done = true;
+        unawaited(_installed());
         return;
       }
-      timer.cancel();
+      final error = RegExp(r'Error: ([^\n]+)').firstMatch(tail);
+      if (error != null) {
+        done = true;
+        unawaited(
+          _say(
+            "Shorebird couldn't install: ${error.group(1)?.trim()} "
+            'The terminal has the details.',
+            type: MessageType.error,
+          ).catchError((_) {}),
+        );
+      }
+    });
+  }
+
+  Future<void> _installed() async {
+    _installWatch?.dispose();
+    _installWatch = null;
+    try {
+      await _controller.cli.locate();
       await _controller.updateStatus();
       await _say(
-        'Shorebird is installed. Next, sign in: Shorebird: Get Started.',
-      );
-    });
+          'Shorebird is installed. Next, sign in: Shorebird: Get Started.');
+    } catch (_) {}
   }
 
   /// `shorebird login`: Shorebird opens the browser; when it can't, its
@@ -455,16 +470,29 @@ class SetupFlows {
     );
   }
 
+  /// Whether [project] has a release, from what is known now: a release
+  /// to compare with, or releases loaded earlier. Loads them in the
+  /// background for next time, so the checklist opens at once.
   Future<bool> _hasReleases(ShorebirdProject project) async {
-    final (releases, _) = await _controller.releases.list(
-      project,
-      flavor: _controller.flavorOf(project),
+    final flavor = _controller.flavorOf(project);
+    final appId = project.yaml.appIdFor(flavor);
+    if (appId != null &&
+        _controller.store.active(project.root, appId) != null) {
+      return true;
+    }
+    if (_controller.releases.cached(project, flavor: flavor) case final list?) {
+      return list.isNotEmpty;
+    }
+    unawaited(
+      _controller.releases
+          .list(project, flavor: flavor)
+          .then((_) {}, onError: (_) {}),
     );
-    return releases?.isNotEmpty ?? false;
+    return false;
   }
 
   Future<void> _say(String message, {MessageType type = MessageType.info}) =>
       _window.showMessage(message, title: pluginName, type: type);
 
-  void dispose() => _installWatch?.cancel();
+  void dispose() => _installWatch?.dispose();
 }

@@ -35,9 +35,10 @@ class ShorebirdController {
     patchability = PatchabilityService(
       context,
       store,
+      log: log,
       onChanged: (project) {
         if (project.root == active?.root) {
-          unawaited(updateStatus());
+          unawaited(_guard('the status bar', updateStatus));
         }
       },
     );
@@ -65,53 +66,121 @@ class ShorebirdController {
   final _subscriptions = <LumideDisposable>[];
   final _doctorTimers = <String, Timer>{};
   final _doctorPaths = <String, Set<String>>{};
-  final _autoBaselineTried = <String>{};
+  final _autoBaselineTried = <String, DateTime>{};
+  final _doctorsRunning = <String>{};
+  final _configPublished = <String, String>{};
+  Future<void>? _discovering;
+  var _discoverAgain = false;
+  var _disposed = false;
 
+  /// Starts watching the workspace. The first scan runs after activation,
+  /// so a large workspace doesn't hold Lumide up.
   Future<void> start() async {
     await loadSettings();
     account = ShorebirdAccount.read();
     await cli.locate();
-    await discover();
 
     _subscriptions.addAll([
       context.workspace.onDidChangeFiles(_onFilesChanged),
       context.workspace.onDidSaveTextDocument(_onSaved),
       context.editor.onDidChangeActiveDocument(_onActiveDocument),
-      context.workspace
-          .onDidChangeWorkspaceFolders((_) => unawaited(discover())),
-      context.workspace
-          .onDidChangeConfiguration((_) => unawaited(loadSettings())),
+      context.workspace.onDidChangeWorkspaceFolders(
+        (_) => unawaited(
+          _guard('finding apps', () async {
+            await discover();
+            await refreshAll();
+          }),
+        ),
+      ),
+      context.workspace.onDidChangeConfiguration(
+        (_) => unawaited(_guard('reading settings', loadSettings)),
+      ),
       context.launch.onDidStart(_onLaunchStarted),
       context.window.onDidChangeFocus((focused) {
         if (focused) {
-          unawaited(refreshAccount());
+          unawaited(_guard('reading the account', refreshAccount));
         }
       }),
     ]);
 
-    for (final project in projects.values) {
+    unawaited(_guard('the first scan', () async {
+      await discover();
+      await refreshAll();
+      if (active case final project? when project.isInitialized) {
+        await runDoctor(project, quiet: true);
+      }
+    }));
+  }
+
+  /// Refreshes every project, the active one first.
+  Future<void> refreshAll() async {
+    final ordered = [
+      if (active case final project?) project,
+      ...projects.values.where((project) => project.root != active?.root),
+    ];
+    for (final project in ordered) {
+      if (_disposed) {
+        return;
+      }
       await refresh(project);
     }
-    if (active case final project?) {
-      unawaited(runDoctor(project, quiet: true));
+  }
+
+  /// Runs [work] without letting its failure escape into the plugin.
+  Future<void> _guard(String what, Future<void> Function() work) async {
+    try {
+      await work();
+    } catch (error, stackTrace) {
+      log('Shorebird: $what failed: $error\n$stackTrace');
     }
   }
 
   Future<void> loadSettings() async {
     final path = await context.workspace.getConfiguration(settingPath);
-    cli.configuredPath = switch (path) {
+    final configured = switch (path) {
       final String path when path.trim().isNotEmpty => path.trim(),
       _ => null,
     };
+    if (configured != cli.configuredPath) {
+      cli.configuredPath = configured;
+      await cli.locate();
+      await updateStatus();
+    }
     doctorOnSave =
         await context.workspace.getConfiguration(settingDoctorOnSave) != false;
   }
 
   /// Finds the workspace's Shorebird projects, and its Flutter apps without
-  /// Shorebird yet, to set it up in.
+  /// Shorebird yet, to set it up in. Calls while one runs are folded into
+  /// one more run after it.
   Future<void> discover() async {
+    if (_discovering case final running?) {
+      _discoverAgain = true;
+      return running;
+    }
+    final run = _discover();
+    _discovering = run;
+    try {
+      await run;
+    } finally {
+      _discovering = null;
+    }
+    if (_discoverAgain && !_disposed) {
+      _discoverAgain = false;
+      await discover();
+    }
+  }
+
+  Future<void> _discover() async {
+    final folders = [
+      for (final folder in await context.workspace.getWorkspaceFolders())
+        if (folder.uri.startsWith('file:')) Uri.parse(folder.uri).toFilePath(),
+    ];
     final found = <String, ShorebirdProject>{};
-    Future<void> add(String uri) async {
+    void add(String uri) {
+      if (!uri.startsWith('file:')) {
+        return;
+      }
       final path = Uri.parse(uri).toFilePath();
       if (p.split(path).any(_generatedFolders.contains)) {
         return;
@@ -127,28 +196,40 @@ class ShorebirdController {
       if (hasShorebird && !io.File(p.join(root, 'pubspec.yaml')).existsSync()) {
         return;
       }
-      final folder = await context.workspace.getWorkspaceFolder(uri);
       found[root] = projects[root] ??
           ShorebirdProject(
             root,
-            workspaceFolder: switch (folder) {
-              final folder? => Uri.parse(folder.uri).toFilePath(),
-              null => null,
-            },
+            workspaceFolder: folders
+                .where((folder) => folder == root || p.isWithin(folder, root))
+                .fold<String?>(
+                  null,
+                  (deepest, folder) => switch (deepest) {
+                    final deepest? when deepest.length >= folder.length =>
+                      deepest,
+                    _ => folder,
+                  },
+                ),
           );
     }
 
-    for (final uri in await context.workspace.findFiles('**/shorebird.yaml')) {
-      await add(uri);
+    final yamls = await context.workspace.findFiles(
+      '**/shorebird.yaml',
+      maxResults: 200,
+    );
+    for (final uri in yamls) {
+      add(uri);
     }
     final pubspecs = await context.workspace.findFiles(
       '**/pubspec.yaml',
       maxResults: 200,
     );
     for (final uri in pubspecs) {
-      await add(uri);
+      add(uri);
     }
 
+    if (_disposed) {
+      return;
+    }
     for (final gone in projects.keys.toSet().difference(found.keys.toSet())) {
       await _clearProject(gone);
     }
@@ -170,7 +251,13 @@ class ShorebirdController {
     '.dart_tool',
     'ephemeral',
     'Pods',
+    '.symlinks',
     'flutter_assets',
+    'node_modules',
+    '.git',
+    '.fvm',
+    '.pub-cache',
+    '.pub',
   };
 
   /// The flavor picked for [project], if it still has it.
@@ -187,10 +274,13 @@ class ShorebirdController {
 
   /// Reads [project]'s files again: diagnostics, patchability, status.
   Future<void> refresh(ShorebirdProject project) async {
+    if (_disposed) {
+      return;
+    }
     project.reload();
     await _publishConfigProblems(project);
     await patchability.refresh(project, appId: appIdOf(project));
-    unawaited(_autoBaseline(project));
+    unawaited(_guard('finding the release', () => _autoBaseline(project)));
   }
 
   Future<void> refreshAccount() async {
@@ -201,11 +291,14 @@ class ShorebirdController {
     }
     await updateStatus();
     if (active case final project?) {
-      unawaited(_autoBaseline(project));
+      unawaited(_guard('finding the release', () => _autoBaseline(project)));
     }
   }
 
   Future<void> updateStatus() async {
+    if (_disposed) {
+      return;
+    }
     final project = active;
     if (project == null) {
       await statusBar.hide();
@@ -318,8 +411,19 @@ class ShorebirdController {
       }
       return;
     }
+    if (!_doctorsRunning.add(project.root)) {
+      return;
+    }
 
-    final result = await cli.run(['doctor'], workingDirectory: project.root);
+    final ShorebirdResult result;
+    try {
+      result = await cli.run(['doctor'], workingDirectory: project.root);
+    } finally {
+      _doctorsRunning.remove(project.root);
+    }
+    if (_disposed) {
+      return;
+    }
     switch (result) {
       case ShorebirdSuccess(:final data):
         final report = DoctorReport.from(data, project.root);
@@ -379,12 +483,25 @@ class ShorebirdController {
     _doctorPaths[project.root] = diagnostics.keys.toSet();
   }
 
+  /// Puts [project]'s `shorebird.yaml` and `pubspec.yaml` problems in
+  /// Problems, when they changed.
   Future<void> _publishConfigProblems(ShorebirdProject project) async {
+    if (_disposed) {
+      return;
+    }
     for (final (path, problems) in [
       (project.yamlPath, project.yaml.problems),
       (project.pubspecPath, project.pubspec.problems),
     ]) {
       final uri = Uri.file(path).toString();
+      final text = problems
+          .map((problem) => '${problem.startLine}:${problem.startColumn}:'
+              '${problem.message}')
+          .join('\n');
+      if (_configPublished[uri] == text) {
+        continue;
+      }
+      _configPublished[uri] = text;
       if (problems.isEmpty) {
         await context.languages.clearDiagnostics(collectionConfig, uri: uri);
         continue;
@@ -397,20 +514,28 @@ class ShorebirdController {
   /// yet and the repository tags that release.
   Future<void> _autoBaseline(ShorebirdProject project) async {
     final appId = appIdOf(project);
+    final key = '${project.root}|$appId';
+    final tried = _autoBaselineTried[key];
     if (appId == null ||
         account == null ||
         cli.executable == null ||
         store.active(project.root, appId) != null ||
-        !_autoBaselineTried.add('${project.root}|$appId')) {
+        (tried != null &&
+            DateTime.now().difference(tried) < const Duration(minutes: 10))) {
       return;
     }
+    _autoBaselineTried[key] = DateTime.now();
 
     final git = await patchability.gitFor(project);
     if (git == null) {
       return;
     }
     final flavor = flavorOf(project);
-    final (list, _) = await releases.list(project, flavor: flavor);
+    final (list, failure) = await releases.list(project, flavor: flavor);
+    if (failure != null) {
+      // Offline, say: try again after the wait above, not never.
+      return;
+    }
     final newest = list?.firstOrNull;
     if (newest == null) {
       return;
@@ -426,6 +551,10 @@ class ShorebirdController {
           'Compare with Release.');
       return;
     }
+    if (_disposed || store.active(project.root, appId) != null) {
+      // The user picked a release meanwhile.
+      return;
+    }
     await patchability.baselineFromRef(
       project,
       appId: appId,
@@ -438,12 +567,22 @@ class ShorebirdController {
   void _onFilesChanged(LumideFileChangeEvent event) {
     final touched = <ShorebirdProject>{};
     var rescan = false;
+    final current = [...projects.values];
     for (final change in event.changes) {
+      if (!change.uri.startsWith('file:')) {
+        continue;
+      }
       final path = Uri.parse(change.uri).toFilePath();
-      if (p.basename(path) == 'shorebird.yaml') {
+      if (p.split(path).any(_generatedFolders.contains)) {
+        continue;
+      }
+      final name = p.basename(path);
+      if (name == 'shorebird.yaml' ||
+          (name == 'pubspec.yaml' &&
+              change.type != LumideFileChangeType.changed)) {
         rescan = true;
       }
-      for (final project in projects.values) {
+      for (final project in current) {
         if (p.isWithin(project.root, path) && _matters(project, path)) {
           touched.add(project);
         }
@@ -451,16 +590,19 @@ class ShorebirdController {
     }
 
     if (rescan) {
-      unawaited(discover().then((_) async {
-        for (final project in projects.values) {
-          await refresh(project);
-        }
-      }));
+      unawaited(
+        _guard('finding apps', () async {
+          await discover();
+          await refreshAll();
+        }),
+      );
       return;
     }
     for (final project in touched) {
       project.reload();
-      unawaited(_publishConfigProblems(project));
+      unawaited(
+        _guard('checking the config', () => _publishConfigProblems(project)),
+      );
       patchability.schedule(project, appId: appIdOf(project));
     }
   }
@@ -499,14 +641,16 @@ class ShorebirdController {
     if (!watched) {
       return;
     }
-    for (final project in projects.values) {
-      if (!p.isWithin(project.root, path)) {
+    for (final project in [...projects.values]) {
+      if (!project.isInitialized || !p.isWithin(project.root, path)) {
         continue;
       }
       _doctorTimers[project.root]?.cancel();
       _doctorTimers[project.root] = Timer(
         const Duration(seconds: 2),
-        () => unawaited(runDoctor(project, quiet: true)),
+        () => unawaited(
+          _guard('shorebird doctor', () => runDoctor(project, quiet: true)),
+        ),
       );
     }
   }
@@ -533,15 +677,17 @@ class ShorebirdController {
       return;
     }
 
-    unawaited(() async {
-      await store.setFlag(project.root, flagDebugTip);
-      await context.window.showMessage(
-        'Runs from Lumide never get Shorebird patches: only builds made by '
-        'Shorebird: Release do. To try a patch, publish it to staging, then '
-        'use Shorebird: Preview Release and reopen the app twice.',
-        title: pluginName,
-      );
-    }());
+    unawaited(
+      _guard('the debug tip', () async {
+        await store.setFlag(project.root, flagDebugTip);
+        await context.window.showMessage(
+          'Runs from Lumide never get Shorebird patches: only builds made by '
+          'Shorebird: Release do. To try a patch, publish it to staging, then '
+          'use Shorebird: Preview Release and reopen the app twice.',
+          title: pluginName,
+        );
+      }),
+    );
   }
 
   void _onActiveDocument(String? uri) {
@@ -549,16 +695,30 @@ class ShorebirdController {
       return;
     }
     final path = Uri.parse(uri).toFilePath();
-    for (final project in projects.values) {
-      if (p.isWithin(project.root, path) && project.root != active?.root) {
-        active = project;
-        unawaited(updateStatus());
-        return;
-      }
+    // The innermost app, for an example app inside a plugin.
+    final project = projects.values
+        .where((project) => p.isWithin(project.root, path))
+        .fold<ShorebirdProject?>(
+          null,
+          (deepest, project) => switch (deepest) {
+            final deepest? when deepest.root.length >= project.root.length =>
+              deepest,
+            _ => project,
+          },
+        );
+    if (project == null || project.root == active?.root) {
+      return;
     }
+    active = project;
+    unawaited(_guard('the status bar', updateStatus));
   }
 
   Future<void> _clearProject(String root) async {
+    _doctorTimers.remove(root)?.cancel();
+    await patchability.forget(root);
+    for (final path in ['shorebird.yaml', 'pubspec.yaml']) {
+      _configPublished.remove(Uri.file(p.join(root, path)).toString());
+    }
     for (final path in ['shorebird.yaml', 'pubspec.yaml']) {
       await context.languages.clearDiagnostics(
         collectionConfig,
@@ -571,17 +731,20 @@ class ShorebirdController {
   }
 
   Future<void> dispose() async {
+    _disposed = true;
     for (final subscription in _subscriptions) {
       subscription.dispose();
     }
     for (final timer in _doctorTimers.values) {
       timer.cancel();
     }
-    await patchability.dispose();
-    await runner.dispose();
-    await statusBar.dispose();
-    await context.languages.clearDiagnostics(collectionConfig);
-    await context.languages.clearDiagnostics(collectionDoctor);
-    cli.dispose();
+    await cli.dispose();
+    await _guard('closing', () async {
+      await patchability.dispose();
+      await runner.dispose();
+      await statusBar.dispose();
+      await context.languages.clearDiagnostics(collectionConfig);
+      await context.languages.clearDiagnostics(collectionDoctor);
+    });
   }
 }

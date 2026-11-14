@@ -46,6 +46,11 @@ class ReleasesService {
     }
   }
 
+  /// [project]'s releases for [flavor] if they were loaded, without
+  /// asking Shorebird.
+  List<ShorebirdRelease>? cached(ShorebirdProject project, {String? flavor}) =>
+      _cache['${project.root}|${flavor ?? ''}']?.$2;
+
   /// Forgets [project]'s releases, after a release or patch.
   void forget(ShorebirdProject project) =>
       _cache.removeWhere((key, _) => key.startsWith('${project.root}|'));

@@ -101,8 +101,17 @@ class StatusBarService {
   final LumideContext _context;
   final String? iconPath;
   var _created = false;
+  var _hidden = false;
+  (String, String)? _shown;
 
+  /// Shows [snapshot], sending Lumide only what changed.
   Future<void> show(StatusSnapshot snapshot) async {
+    final shown = (snapshot.text, snapshot.tooltip);
+    if (_created && !_hidden && shown == _shown) {
+      return;
+    }
+    _shown = shown;
+    _hidden = false;
     if (!_created) {
       _created = true;
       await _context.statusBar.createItem(
@@ -130,7 +139,8 @@ class StatusBarService {
   }
 
   Future<void> hide() async {
-    if (_created) {
+    if (_created && !_hidden) {
+      _hidden = true;
       await _context.statusBar.hide(statusItemId);
     }
   }

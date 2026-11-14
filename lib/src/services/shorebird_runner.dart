@@ -94,6 +94,9 @@ class ShorebirdRunner {
     }
 
     progress.onCancel(() => unawaited(process.cancel()));
+    if (progress.isCancelled) {
+      await process.cancel();
+    }
     final result = await process.result;
     if (process.cancelled) {
       return const ShorebirdFailure(code: 'cancelled', message: 'Stopped.');

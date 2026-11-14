@@ -58,6 +58,8 @@ class ShorebirdAccount {
       };
     } on FormatException {
       return null;
+    } on io.FileSystemException {
+      return null;
     }
   }
 

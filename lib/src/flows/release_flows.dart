@@ -93,9 +93,13 @@ class ReleaseFlows {
       case ShorebirdSuccess(:final data):
         final released = ShorebirdRelease.listFrom(data).firstOrNull;
         final releasedVersion = released?.version ?? version;
+        final appId = project.yaml.appIdFor(profile.flavor);
+        if (appId == null) {
+          break;
+        }
         await _controller.patchability.baselineFromFiles(
           project,
-          appId: project.yaml.appIdFor(profile.flavor) ?? '',
+          appId: appId,
           version: releasedVersion,
           source: BaselineSource.lumideRelease,
           profile: profile,
@@ -262,6 +266,8 @@ class ReleaseFlows {
               _ => '${platformName(platform)}: nothing blocks a patch.',
             },
           );
+        case ShorebirdFailure(code: 'cancelled'):
+          return;
         case final ShorebirdFailure failure:
           ok = false;
           lines.add('${platformName(platform)}: ${failure.fullMessage}');

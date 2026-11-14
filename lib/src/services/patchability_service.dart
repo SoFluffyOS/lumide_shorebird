@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io' as io;
 
 import 'package:lumide_api/lumide_api.dart';
@@ -37,6 +38,7 @@ class PatchabilityService {
     this._context,
     this._store, {
     this.onChanged,
+    this.log,
     Duration debounce = const Duration(milliseconds: 800),
   }) : _debounce = debounce;
 
@@ -44,43 +46,67 @@ class PatchabilityService {
   final BaselineStore _store;
   final Duration _debounce;
 
+  final void Function(String message)? log;
+
   /// Called after a project's [Patchability] changed.
   void Function(ShorebirdProject project)? onChanged;
 
   final _states = <String, Patchability>{};
   final _timers = <String, Timer>{};
-  final _published = <String, Set<String>>{};
+  final _published = <String, Map<String, String>>{};
+  var _disposed = false;
   final _gits = <String, Future<GitRun?>>{};
 
   Patchability of(ShorebirdProject project) =>
       _states[project.root] ?? const Patchability();
 
   /// Git in [project]'s folder, or null outside a repository.
-  Future<GitRun?> gitFor(ShorebirdProject project) =>
-      _gits.putIfAbsent(project.root, () async {
-        Future<ProcessResult> git(List<String> arguments, {String? stdin}) =>
-            _context.shell.run(
-              'git',
-              arguments,
-              workingDirectory: project.root,
-              stdin: stdin,
-            );
+  Future<GitRun?> gitFor(ShorebirdProject project) async {
+    final git = await _gits.putIfAbsent(project.root, () async {
+      Future<ProcessResult> git(List<String> arguments, {String? stdin}) =>
+          _context.shell.run(
+            'git',
+            arguments,
+            workingDirectory: project.root,
+            stdin: stdin,
+          );
 
-        try {
-          final inside = await git(['rev-parse', '--is-inside-work-tree']);
-          if (inside.exitCode == 0 && inside.stdout.trim() == 'true') {
-            return git;
-          }
-        } catch (_) {}
-        return null;
-      });
+      try {
+        final inside = await git(['rev-parse', '--is-inside-work-tree']);
+        if (inside.exitCode == 0 && inside.stdout.trim() == 'true') {
+          return git;
+        }
+      } catch (_) {}
+      return null;
+    });
+    if (git == null) {
+      // Not a repository yet, or no git: ask again next time.
+      _gits.remove(project.root)?.ignore();
+    }
+    return git;
+  }
 
-  Future<FingerprintReader> readerFor(ShorebirdProject project) async =>
-      FingerprintReader(project.root, git: await gitFor(project));
+  /// [project]'s reader, kept so files that didn't change keep their hash.
+  Future<FingerprintReader> readerFor(ShorebirdProject project) async {
+    if (_readers[project.root] case final reader?) {
+      return reader;
+    }
+    final reader = FingerprintReader(project.root, git: await gitFor(project));
+    return _readers[project.root] = reader;
+  }
+
+  final _readers = <String, FingerprintReader>{};
+
+  /// Each project's latest refresh, so an older one finishing later can't
+  /// replace its result.
+  final _generations = <String, int>{};
 
   /// Compares [project] with its baseline for [appId] again, soon, once
   /// files stop changing.
   void schedule(ShorebirdProject project, {required String? appId}) {
+    if (_disposed) {
+      return;
+    }
     _timers[project.root]?.cancel();
     _timers[project.root] = Timer(
       _debounce,
@@ -93,6 +119,10 @@ class PatchabilityService {
     ShorebirdProject project, {
     required String? appId,
   }) async {
+    _timers.remove(project.root)?.cancel();
+    final generation = (_generations[project.root] ?? 0) + 1;
+    _generations[project.root] = generation;
+
     final baseline = switch (appId) {
       final appId? => _store.active(project.root, appId),
       null => null,
@@ -102,7 +132,16 @@ class PatchabilityService {
     }
 
     final reader = await readerFor(project);
-    final current = await reader.read();
+    final Fingerprint current;
+    try {
+      current = await reader.read();
+    } catch (error) {
+      log?.call('Could not read ${project.root}: $error');
+      return of(project);
+    }
+    if (_disposed || _generations[project.root] != generation) {
+      return of(project);
+    }
     return _publish(
       project,
       Patchability(
@@ -120,11 +159,21 @@ class PatchabilityService {
     required String version,
     required String ref,
   }) async {
-    final reader = await readerFor(project);
-    final fingerprint = await reader.readAt(ref);
-    if (fingerprint == null) {
+    if (ref.trim().isEmpty || ref.startsWith('-')) {
       return null;
     }
+    final reader = await readerFor(project);
+    final atRef = await reader.readAt(ref);
+    if (atRef == null) {
+      return null;
+    }
+    // A commit doesn't keep .flutter-plugins-dependencies: the plugins with
+    // native code now stand in for the release's, so removing one later
+    // still counts.
+    final fingerprint = Fingerprint(
+      atRef.entries,
+      nativePlugins: (await reader.read()).nativePlugins,
+    );
 
     final baseline = Baseline(
       appId: appId,
@@ -179,24 +228,62 @@ class PatchabilityService {
     return parsed.stdout.trim();
   }
 
+  /// Keeps [patchability] and sends Lumide only the files whose
+  /// diagnostics changed.
   Future<Patchability> _publish(
     ShorebirdProject project,
     Patchability patchability,
   ) async {
+    if (_disposed) {
+      return patchability;
+    }
     _states[project.root] = patchability;
 
-    final diagnostics = diagnosticsFor(project, patchability);
+    final diagnostics = {
+      for (final MapEntry(key: uri, value: list)
+          in diagnosticsFor(project, patchability).entries)
+        uri: (list, list.map(_describe).join('\n')),
+    };
     final previous = _published[project.root] ?? const {};
-    for (final uri in previous.difference(diagnostics.keys.toSet())) {
-      await _context.languages.clearDiagnostics(collectionPatch, uri: uri);
+    _published[project.root] = {
+      for (final MapEntry(key: uri, value: (_, text)) in diagnostics.entries)
+        uri: text,
+    };
+    try {
+      for (final uri in previous.keys) {
+        if (!diagnostics.containsKey(uri)) {
+          await _context.languages.clearDiagnostics(collectionPatch, uri: uri);
+        }
+      }
+      for (final MapEntry(key: uri, value: (list, text))
+          in diagnostics.entries) {
+        if (previous[uri] != text) {
+          await _context.languages.setDiagnostics(collectionPatch, uri, list);
+        }
+      }
+    } catch (error) {
+      log?.call('Could not publish diagnostics: $error');
     }
-    for (final MapEntry(key: uri, value: list) in diagnostics.entries) {
-      await _context.languages.setDiagnostics(collectionPatch, uri, list);
-    }
-    _published[project.root] = diagnostics.keys.toSet();
 
     onChanged?.call(project);
     return patchability;
+  }
+
+  static String _describe(LumideDiagnostic diagnostic) =>
+      '${diagnostic.startLine}:${diagnostic.severity.name}:'
+      '${diagnostic.message}';
+
+  /// Forgets [root], once it is no longer a project, and clears what it
+  /// showed.
+  Future<void> forget(String root) async {
+    _timers.remove(root)?.cancel();
+    _states.remove(root);
+    _readers.remove(root);
+    _gits.remove(root)?.ignore();
+    _generations.remove(root);
+    for (final uri in (_published.remove(root) ?? const {}).keys) {
+      await _context.languages.clearDiagnostics(collectionPatch, uri: uri);
+    }
   }
 
   /// A warning on each file and plugin a patch can't ship, by file URI.
@@ -210,6 +297,8 @@ class PatchabilityService {
     }
 
     final release = 'release ${baseline.version}';
+    List<String>? lockLines;
+    List<String> readLock() => lockLines ??= _lockLines(project);
     final diagnostics = <String, List<LumideDiagnostic>>{};
     void add(String path, int line, String message,
         LumideDiagnosticSeverity severity) {
@@ -254,7 +343,7 @@ class PatchabilityService {
           };
           final message = '${change.name} has native code and $what since '
               "$release. A patch can't ship it: release a new version.";
-          final (path, line) = _packageLine(project, change.name);
+          final (path, line) = _packageLine(project, change.name, readLock);
           add(path, line, message, LumideDiagnosticSeverity.warning);
         case ChangeKind.native || ChangeKind.asset:
           break;
@@ -265,22 +354,38 @@ class PatchabilityService {
 
   /// Where [package] is declared: its line in `pubspec.yaml`, else in
   /// `pubspec.lock`.
-  static (String, int) _packageLine(ShorebirdProject project, String package) {
+  static (String, int) _packageLine(
+    ShorebirdProject project,
+    String package,
+    List<String> Function() lockLines,
+  ) {
     if (project.pubspec.dependencyLines[package] case final line?) {
       return (project.pubspecPath, line);
     }
 
-    final lock = io.File(project.lockPath);
-    if (lock.existsSync()) {
-      final index = lock.readAsLinesSync().indexOf('  $package:');
-      if (index >= 0) {
-        return (project.lockPath, index);
-      }
+    final index = lockLines().indexOf('  $package:');
+    if (index >= 0) {
+      return (project.lockPath, index);
     }
     return (project.pubspecPath, 0);
   }
 
+  static List<String> _lockLines(ShorebirdProject project) {
+    try {
+      final lock = io.File(project.lockPath);
+      if (!lock.existsSync()) {
+        return const [];
+      }
+      return const LineSplitter().convert(
+        utf8.decode(lock.readAsBytesSync(), allowMalformed: true),
+      );
+    } on io.FileSystemException {
+      return const [];
+    }
+  }
+
   Future<void> dispose() async {
+    _disposed = true;
     for (final timer in _timers.values) {
       timer.cancel();
     }

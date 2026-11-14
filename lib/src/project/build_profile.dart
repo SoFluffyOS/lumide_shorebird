@@ -116,6 +116,8 @@ class BuildProfile {
           json = jsonDecode(stripJsonComments(launch.readAsStringSync()));
         } on FormatException {
           continue;
+        } on io.FileSystemException {
+          continue;
         }
         final configurations = switch (json) {
           {'configurations': final List list} => list,

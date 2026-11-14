@@ -103,11 +103,41 @@ class BaselineStore {
     }
   }
 
+  Future<void>? _writing;
+  var _writeAgain = false;
+
+  /// Writes the store, one write at a time, through a temporary file, so a
+  /// crash mid-write never leaves half a file.
   Future<void> _write() async {
-    final file = io.File(path);
-    await file.parent.create(recursive: true);
-    await file.writeAsString(
-      const JsonEncoder.withIndent('  ').convert({'projects': _projects}),
-    );
+    if (_writing case final writing?) {
+      _writeAgain = true;
+      return writing;
+    }
+    final write = _writeNow();
+    _writing = write;
+    try {
+      await write;
+    } finally {
+      _writing = null;
+    }
+    if (_writeAgain) {
+      _writeAgain = false;
+      await _write();
+    }
+  }
+
+  Future<void> _writeNow() async {
+    try {
+      final file = io.File(path);
+      await file.parent.create(recursive: true);
+      final temporary = io.File('$path.tmp');
+      await temporary.writeAsString(
+        const JsonEncoder.withIndent('  ').convert({'projects': _projects}),
+        flush: true,
+      );
+      await temporary.rename(path);
+    } on io.FileSystemException {
+      // Kept in memory; the next change writes again.
+    }
   }
 }

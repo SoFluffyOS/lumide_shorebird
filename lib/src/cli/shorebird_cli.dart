@@ -56,7 +56,10 @@ class ShorebirdCli {
   /// in `~/.shorebird/bin`. Null when it isn't installed.
   Future<String?> locate() async {
     if (configuredPath case final path? when path.trim().isNotEmpty) {
-      return _executable = path.trim();
+      return _executable = switch (io.File(path.trim()).existsSync()) {
+        true => path.trim(),
+        false => null,
+      };
     }
 
     final finder = switch (io.Platform.isWindows) {
@@ -65,7 +68,21 @@ class ShorebirdCli {
     };
     try {
       final found = await _shell.run(finder, ['shorebird']);
-      final path = found.stdout.trim().split('\n').first.trim();
+      final lines = found.stdout
+          .split('\n')
+          .map((line) => line.trim())
+          .where((line) => line.isNotEmpty)
+          .toList();
+      // On Windows, `where` also lists the sh script next to the .bat.
+      final path = switch (io.Platform.isWindows) {
+            true => lines
+                .where((line) =>
+                    line.toLowerCase().endsWith('.bat') ||
+                    line.toLowerCase().endsWith('.exe'))
+                .firstOrNull,
+            false => lines.firstOrNull,
+          } ??
+          '';
       if (found.exitCode == 0 && path.isNotEmpty) {
         return _executable = path;
       }
@@ -150,14 +167,21 @@ class ShorebirdCli {
     hint: 'Install it from docs.shorebird.dev, or set shorebird.path.',
   );
 
-  void dispose() {
+  /// Stops listening, and stops the runs still going: a build must not
+  /// outlive the plugin that shows its progress.
+  Future<void> dispose() async {
     for (final subscription in _subscriptions) {
       subscription.dispose();
     }
-    for (final run in _runs.values) {
-      run.exit(-1);
-    }
+    final running = Map.of(_runs);
     _runs.clear();
+    _early.clear();
+    for (final MapEntry(key: pid, value: run) in running.entries) {
+      run.exit(-1);
+      try {
+        await _shell.kill(pid);
+      } catch (_) {}
+    }
   }
 }
 
@@ -184,8 +208,8 @@ class _Run {
   _Run(this.onOutput);
 
   final void Function(String text)? onOutput;
-  final stdout = StringBuffer();
-  final stderr = StringBuffer();
+  final stdout = _Tail(1024 * 1024);
+  final stderr = _Tail(64 * 1024);
   final done = Completer<ShorebirdResult>();
 
   void addStderr(String data) {
@@ -205,4 +229,26 @@ class _Run {
       ),
     );
   }
+}
+
+/// The last [limit] characters written: a build prints for minutes, and only
+/// its end (the JSON envelope, the error) matters.
+class _Tail {
+  _Tail(this.limit);
+
+  final int limit;
+  var _text = '';
+
+  void write(String data) {
+    _text += data;
+    if (_text.length > limit * 2) {
+      _text = _text.substring(_text.length - limit);
+    }
+  }
+
+  @override
+  String toString() => switch (_text.length > limit) {
+        true => _text.substring(_text.length - limit),
+        false => _text,
+      };
 }
