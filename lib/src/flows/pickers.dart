@@ -24,13 +24,16 @@ class Pickers {
         for (final release in releases)
           QuickPickItem(
             label: release.version,
-            description: [
+            description: switch (release.createdAt) {
+              final at? => _ago(at),
+              null => null,
+            },
+            tooltip: [
               release.platformLabel,
               if (release.flutterVersion case final flutter?)
                 'Flutter $flutter',
-              if (release.createdAt case final at?) _ago(at),
+              if (notes[release.version] case final note?) note,
             ].join(' · '),
-            detail: notes[release.version],
             picked: release.version == preferred,
             icon: 'tag',
             payload: release.version,
@@ -115,17 +118,19 @@ class Pickers {
       [
         const QuickPickItem(
           label: 'staging',
-          description: 'Only devices you point at staging get it',
+          description: 'Testing',
+          tooltip: 'Only devices you point at staging get it.',
           payload: 'staging',
         ),
         const QuickPickItem(
           label: 'beta',
-          description: 'Devices on the beta track',
+          tooltip: 'Devices on the beta track get it.',
           payload: 'beta',
         ),
         const QuickPickItem(
           label: 'stable',
-          description: 'Everyone on the release',
+          description: 'Everyone',
+          tooltip: 'Every device on the release gets it.',
           payload: 'stable',
         ),
         const QuickPickItem(
@@ -155,9 +160,9 @@ class Pickers {
         for (final percent in [100, 50, 25, 10, 1])
           QuickPickItem(
             label: '$percent%',
-            description: switch (percent) {
-              100 => 'Every device on the track',
-              _ => 'Raise it later from the console',
+            tooltip: switch (percent) {
+              100 => 'Every device on the track.',
+              _ => 'Raise it later from the console.',
             },
             payload: percent,
           ),

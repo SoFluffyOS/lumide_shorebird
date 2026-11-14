@@ -129,7 +129,8 @@ class ProjectFlows {
         if (tag != null)
           QuickPickItem(
             label: tag,
-            description: 'The tag for $version',
+            description: 'Tag',
+            tooltip: 'The tag for release $version.',
             icon: 'tag',
             payload: tag,
           ),
@@ -141,7 +142,7 @@ class ProjectFlows {
           ),
         QuickPickItem(
           label: 'The code as it is now',
-          description: 'It is what $version shipped',
+          tooltip: 'Release $version shipped this code.',
           icon: 'check',
           payload: _now,
         ),
@@ -253,10 +254,15 @@ class ProjectFlows {
           QuickPickItem(
             label: change.label,
             description: switch (change.kind) {
-              ChangeKind.native => "Native: a patch can't ship it",
-              ChangeKind.plugin => "Plugin with native code: a patch can't "
-                  'ship it',
-              ChangeKind.asset => 'Asset: a patch leaves it out',
+              ChangeKind.native => 'Native',
+              ChangeKind.plugin => 'Plugin',
+              ChangeKind.asset => 'Asset',
+            },
+            tooltip: switch (change.kind) {
+              ChangeKind.native => "A patch can't ship native code.",
+              ChangeKind.plugin =>
+                "A patch can't ship a plugin with native code.",
+              ChangeKind.asset => 'A patch leaves asset changes out.',
             },
             icon: switch (change.kind) {
               ChangeKind.asset => 'file-diff',
@@ -398,11 +404,17 @@ class ProjectFlows {
       account?.label ?? 'signed out',
     ].join(' · ');
 
-    QuickPickItem item(String label, String command, String icon,
-            {String? description}) =>
+    QuickPickItem item(
+      String label,
+      String command,
+      String icon, {
+      String? description,
+      String? tooltip,
+    }) =>
         QuickPickItem(
           label: label,
           description: description,
+          tooltip: tooltip,
           icon: icon,
           payload: command,
         );
@@ -414,7 +426,8 @@ class ProjectFlows {
       if (project != null) ...[
         item('Patch…', cmdPatch, 'upload'),
         item('Check Patch…', cmdCheckPatch, 'shield-check',
-            description: 'Dry run, nothing published'),
+            tooltip: 'A dry run: Shorebird checks the patch, and publishes '
+                'nothing.'),
         item('Preview Release…', cmdPreview, 'smartphone'),
         item('Release…', cmdRelease, 'rocket'),
         separator,
@@ -432,7 +445,7 @@ class ProjectFlows {
       },
       item('Open Console', cmdOpenConsole, 'external-link'),
       item('Get Started', cmdGetStarted, 'book-open',
-          description: 'Steps and how code push works'),
+          tooltip: 'The setup steps, and how code push works.'),
     ];
 
     final picked = await _window.showQuickPick(

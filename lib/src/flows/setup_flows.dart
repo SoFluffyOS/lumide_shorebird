@@ -42,18 +42,15 @@ class SetupFlows {
       (
         done: installed,
         label: 'Install Shorebird',
-        detail: switch (installed) {
-          true => 'Installed',
-          false => 'Runs the official installer in a terminal. It needs git '
-              'and about 3 GB.',
-        },
+        tooltip: 'Runs the official installer in a terminal. It needs git '
+            'and about 3 GB.',
         command: cmdInstall,
       ),
       (
         done: account != null,
         label: 'Sign in',
-        detail: switch (account) {
-          final account? => 'Signed in as ${account.label}',
+        tooltip: switch (account) {
+          final account? => 'Signed in as ${account.label}.',
           null => 'Opens your browser. New to Shorebird? Create a free '
               'account there.',
         },
@@ -61,31 +58,22 @@ class SetupFlows {
       ),
       (
         done: initialized,
-        label: 'Add Shorebird to ${project?.name ?? 'your app'}',
-        detail: switch (initialized) {
-          true => 'shorebird.yaml is there',
-          false => 'Creates the app on Shorebird and adds shorebird.yaml. '
-              'Joining a team? Accept its invite first.',
-        },
+        label: 'Add to your app',
+        tooltip: 'Creates ${project?.name ?? 'your app'} on Shorebird and '
+            'adds shorebird.yaml. Joining a team? Accept its invite first.',
         command: cmdInit,
       ),
       (
         done: released,
-        label: 'Make your first release',
-        detail: switch (released) {
-          true => 'Released',
-          false => 'Builds the app with Shorebird. Ship that build to the '
-              'stores: patches only reach it.',
-        },
+        label: 'First release',
+        tooltip: 'Builds the app with Shorebird. Ship that build to the '
+            'stores: patches only reach it.',
         command: cmdRelease,
       ),
       (
         done: patched,
-        label: 'Ship your first patch',
-        detail: switch (patched) {
-          true => 'Patched',
-          false => 'Change some Dart code, patch to staging, then preview it',
-        },
+        label: 'First patch',
+        tooltip: 'Change some Dart code, patch to staging, then preview it.',
         command: cmdPatch,
       ),
     ];
@@ -99,35 +87,39 @@ class SetupFlows {
       [
         QuickPickItem(
           label: switch (next) {
-            -1 => 'You are all set with Shorebird',
-            _ => 'Get started with Shorebird · step ${next + 1} of '
-                '${steps.length}',
+            -1 => 'All set',
+            _ => 'Get started · ${next + 1} of ${steps.length}',
           },
           enabled: false,
         ),
         for (final (index, step) in steps.indexed)
           QuickPickItem(
             label: '${index + 1}. ${step.label}',
-            description: step.detail,
+            description: switch ((step.done, index == next)) {
+              (true, _) => 'Done',
+              (false, true) => 'Next',
+              _ => null,
+            },
+            tooltip: step.tooltip,
             icon: switch ((step.done, index == next)) {
               (true, _) => 'check',
               (false, true) => 'play',
               _ => 'circle',
             },
-            picked: index == next,
             payload: step.command,
           ),
         const QuickPickItem(label: '', isSeparator: true),
         const QuickPickItem(
-          label: 'Check for patches in the app',
-          description: 'Optional: shorebird_code_push, to show an update '
-              'prompt',
+          label: 'Check for patches in app',
+          description: 'Optional',
+          tooltip: 'Adds shorebird_code_push, to show an update prompt in '
+              'your app.',
           icon: 'package-plus',
           payload: cmdAddUpdater,
         ),
         const QuickPickItem(
           label: 'How code push works',
-          description: 'Releases, patches and what a patch can change',
+          tooltip: 'Releases, patches, and what a patch can change.',
           icon: 'book-open',
           payload: _explain,
         ),
@@ -139,7 +131,7 @@ class SetupFlows {
         if (project != null && !initialized)
           const QuickPickItem(
             label: 'Not for this app',
-            description: 'Hide Shorebird from the status bar here',
+            tooltip: 'Hides Shorebird from the status bar in this app.',
             icon: 'eye-off',
             payload: _dismiss,
           ),
