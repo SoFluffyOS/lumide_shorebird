@@ -14,6 +14,7 @@ import 'package:lumide_shorebird/src/flows/notices.dart';
 import 'package:lumide_shorebird/src/project/shorebird_project.dart';
 import 'package:lumide_shorebird/src/services/flutter_version.dart';
 import 'package:lumide_shorebird/src/services/patchability_service.dart';
+import 'package:lumide_shorebird/src/services/patches_service.dart';
 import 'package:lumide_shorebird/src/services/releases_service.dart';
 import 'package:lumide_shorebird/src/services/shorebird_runner.dart';
 import 'package:lumide_shorebird/src/services/status_bar_service.dart';
@@ -31,6 +32,7 @@ class ShorebirdController {
   })  : cli = ShorebirdCli(context.shell),
         statusBar = StatusBarService(context, iconPath: iconPath) {
     releases = ReleasesService(cli);
+    patches = PatchesService(cli);
     runner = ShorebirdRunner(context, cli);
     terminal = TerminalRunner(context);
     flutterVersions = FlutterVersionResolver(context, cli);
@@ -55,6 +57,7 @@ class ShorebirdController {
   final ShorebirdCli cli;
   final StatusBarService statusBar;
   late final ReleasesService releases;
+  late final PatchesService patches;
   late final ShorebirdRunner runner;
   late final TerminalRunner terminal;
   late final FlutterVersionResolver flutterVersions;

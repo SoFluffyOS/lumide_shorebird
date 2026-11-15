@@ -2,6 +2,7 @@ import 'package:lumide_api/lumide_api.dart';
 import 'package:lumide_shorebird/src/baselines/baseline_store.dart';
 import 'package:lumide_shorebird/src/constants.dart';
 import 'package:lumide_shorebird/src/flows/click.dart';
+import 'package:lumide_shorebird/src/flows/patch_flows.dart';
 import 'package:lumide_shorebird/src/flows/project_flows.dart';
 import 'package:lumide_shorebird/src/flows/project_template.dart';
 import 'package:lumide_shorebird/src/flows/release_flows.dart';
@@ -33,6 +34,7 @@ class ShorebirdPlugin extends LumidePlugin {
     final releases = ReleaseFlows(controller);
     final projects = ProjectFlows(controller);
     final setup = SetupFlows(controller);
+    final patches = PatchFlows(controller);
     _setup = setup;
     ProjectTemplate(controller, setup).register();
     final callbacks = <String, Future<void> Function([Map<String, dynamic>?])>{
@@ -44,6 +46,9 @@ class ShorebirdPlugin extends LumidePlugin {
       cmdPatch: ([_]) => releases.patch(),
       cmdCheckPatch: ([_]) => releases.checkPatch(),
       cmdPreview: ([_]) => projects.preview(),
+      cmdSetPatchTrack: ([_]) => patches.setTrack(),
+      cmdPromotePatch: ([_]) => patches.promote(),
+      cmdRollBackPatch: ([_]) => patches.rollBack(),
       cmdCompare: ([_]) => projects.compareWithRelease(),
       cmdShowChanges: ([_]) => projects.showChanges(),
       cmdChooseFlavor: ([_]) => projects.chooseFlavor(),

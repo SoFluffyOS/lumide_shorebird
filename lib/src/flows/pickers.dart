@@ -1,4 +1,5 @@
 import 'package:lumide_api/lumide_api.dart';
+import 'package:lumide_shorebird/src/cli/shorebird_patch.dart';
 import 'package:lumide_shorebird/src/cli/shorebird_release.dart';
 import 'package:lumide_shorebird/src/flows/click.dart';
 import 'package:lumide_shorebird/src/project/build_profile.dart';
@@ -121,44 +122,83 @@ class Pickers {
     };
   }
 
-  /// The track a patch goes to, staging first.
-  Future<String?> track({String placeholder = 'Track'}) async {
+  /// A track of [tracks], in their order, with [preferred] first and
+  /// [excluded] left out; [notes] adds a line per track, such as the patch
+  /// on it. "New track…" asks for a name.
+  Future<String?> track(
+    List<String> tracks, {
+    String placeholder = 'Track',
+    String? preferred,
+    String? excluded,
+    Map<String, String> notes = const {},
+  }) async {
+    final offered = [
+      if (preferred != null && tracks.contains(preferred)) preferred,
+      for (final track in tracks)
+        if (track != preferred && track != excluded) track,
+    ];
     final picked = await _window.showQuickPick(
       [
-        const QuickPickItem(
-          label: 'staging',
-          description: 'Testing',
-          tooltip: 'Only devices you point at staging get it.',
-          payload: 'staging',
-        ),
-        const QuickPickItem(
-          label: 'beta',
-          tooltip: 'Devices on the beta track get it.',
-          payload: 'beta',
-        ),
-        const QuickPickItem(
-          label: 'stable',
-          description: 'Everyone',
-          tooltip: 'Every device on the release gets it.',
-          payload: 'stable',
-        ),
-        const QuickPickItem(
-          label: 'Another track…',
-          payload: '',
-        ),
+        for (final track in offered)
+          QuickPickItem(
+            label: track,
+            description: notes[track] ??
+                switch (track) {
+                  'staging' => 'Testing',
+                  'stable' => 'Everyone',
+                  _ => null,
+                },
+            tooltip: switch (track) {
+              'stable' => 'Every device on the release gets it.',
+              _ => 'Only devices you point at $track get it.',
+            },
+            payload: track,
+          ),
+        const QuickPickItem(label: 'New track…', payload: ''),
       ],
       placeholder: placeholder,
       position: clickPosition,
     );
     return switch (picked?.payload) {
       '' => switch (await _window.showInputBox(
-          prompt: 'Track name',
+          prompt: 'Track name, such as qa',
           title: 'Shorebird',
         )) {
           final name? when name.trim().isNotEmpty => name.trim(),
           _ => null,
         },
       final String track => track,
+      _ => null,
+    };
+  }
+
+  /// A patch of [patches], newest first, with where it stands.
+  Future<ShorebirdPatch?> patch(
+    List<ShorebirdPatch> patches, {
+    required String placeholder,
+  }) async {
+    final picked = await _window.showQuickPick(
+      [
+        for (final patch in patches)
+          QuickPickItem(
+            label: 'Patch ${patch.number}',
+            description: patch.state,
+            tooltip: switch (patch.createdAt) {
+              final at? => 'Published ${_ago(at)}.',
+              null => null,
+            },
+            icon: switch (patch.isRolledBack) {
+              true => 'rotate-ccw',
+              false => 'upload',
+            },
+            payload: patch.number,
+          ),
+      ],
+      placeholder: placeholder,
+      position: clickPosition,
+    );
+    return switch (picked?.payload) {
+      final int number => patches.firstWhere((patch) => patch.number == number),
       _ => null,
     };
   }

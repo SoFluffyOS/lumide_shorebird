@@ -8,6 +8,9 @@ const cmdRelease = 'shorebird.release';
 const cmdPatch = 'shorebird.patch';
 const cmdCheckPatch = 'shorebird.checkPatch';
 const cmdPreview = 'shorebird.preview';
+const cmdSetPatchTrack = 'shorebird.setPatchTrack';
+const cmdPromotePatch = 'shorebird.promotePatch';
+const cmdRollBackPatch = 'shorebird.rollBackPatch';
 const cmdCompare = 'shorebird.compareWithRelease';
 const cmdShowChanges = 'shorebird.showChanges';
 const cmdChooseFlavor = 'shorebird.chooseFlavor';
@@ -29,6 +32,9 @@ const Map<String, String> shorebirdCommandTitles = {
   cmdPatch: 'Shorebird: Patch',
   cmdCheckPatch: 'Shorebird: Check Patch',
   cmdPreview: 'Shorebird: Preview Release',
+  cmdSetPatchTrack: 'Shorebird: Set Patch Track',
+  cmdPromotePatch: 'Shorebird: Promote Patch to Stable',
+  cmdRollBackPatch: 'Shorebird: Roll Back Patch',
   cmdCompare: 'Shorebird: Compare with Release',
   cmdShowChanges: 'Shorebird: Show Changes Since Release',
   cmdChooseFlavor: 'Shorebird: Choose Flavor',
@@ -66,5 +72,10 @@ const flagPatched = 'patched';
 const flagDismissed = 'dismissed';
 const flagDebugTip = 'debugTip';
 
-/// The CLI version that added `--rollout` to `shorebird patch`.
+/// The CLI version that added `--rollout` to `shorebird patch` and
+/// `shorebird patches set-track`.
 const rolloutCliVersion = '1.6.139';
+
+/// The CLI version that added `shorebird patches rollback` and
+/// `rollforward`.
+const rollbackCliVersion = '1.6.120';

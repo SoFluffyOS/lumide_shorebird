@@ -91,6 +91,15 @@ contributes:
     - id: shorebird.preview
       title: 'Shorebird: Preview Release'
       category: 'Shorebird'
+    - id: shorebird.setPatchTrack
+      title: 'Shorebird: Set Patch Track'
+      category: 'Shorebird'
+    - id: shorebird.promotePatch
+      title: 'Shorebird: Promote Patch to Stable'
+      category: 'Shorebird'
+    - id: shorebird.rollBackPatch
+      title: 'Shorebird: Roll Back Patch'
+      category: 'Shorebird'
     - id: shorebird.compareWithRelease
       title: 'Shorebird: Compare with Release'
       category: 'Shorebird'

@@ -65,6 +65,37 @@ class BaselineStore {
     await _write();
   }
 
+  /// The last patch published to a track other than stable, until it is
+  /// promoted, moved or rolled back: the one to offer promoting.
+  ({String release, int number, String track})? stagedPatch(
+    String projectRoot,
+  ) =>
+      switch (_projects[projectRoot]?['stagedPatch']) {
+        {
+          'release': final String release,
+          'number': final int number,
+          'track': final String track,
+        } =>
+          (release: release, number: number, track: track),
+        _ => null,
+      };
+
+  Future<void> setStagedPatch(
+    String projectRoot,
+    ({String release, int number, String track})? patch,
+  ) async {
+    final project = _projects.putIfAbsent(projectRoot, () => {});
+    project.remove('stagedPatch');
+    if (patch != null) {
+      project['stagedPatch'] = {
+        'release': patch.release,
+        'number': patch.number,
+        'track': patch.track,
+      };
+    }
+    await _write();
+  }
+
   /// Whether [flag] is set for [projectRoot], such as a tip already shown.
   bool flag(String projectRoot, String flag) =>
       switch (_projects[projectRoot]?['flags']) {

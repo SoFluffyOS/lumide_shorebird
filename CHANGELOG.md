@@ -10,6 +10,7 @@
 - See whether your code can ship as a patch, in the status bar and on the changed files: native files, plugins with native code and assets, compared with your release by a fingerprint kept when you release from Lumide, found from a git tag, or picked by you.
 - Release with your project's Flutter and a run configuration's flavor, entry point and dart-defines; patch with the same build to a track, with a rollout; patch anyway without the changes Shorebird blocks.
 - Check a patch with a dry run, preview a release on a device, and open your app in the Shorebird console.
+- Promote a staged patch to stable in one click, move a patch to any of your app's tracks, and roll a patch back or forward.
 - Catch before building what would fail after the downloads: a Dart constraint Shorebird's Flutter can't meet, or a version already released. A failed build says why.
 - Once Shorebird patches a platform with nothing left out, changes that didn't touch its build stop showing as "Needs release".
 - Pass Shorebird the Android SDK when `ANDROID_HOME` isn't set.

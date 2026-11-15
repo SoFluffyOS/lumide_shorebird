@@ -68,7 +68,22 @@ class ProjectFlows {
         return;
       }
     }
-    final track = await _pickers.track(placeholder: 'With the patch on');
+    final tracks = await _window.withProgress(
+      title: 'Shorebird: Loading tracks',
+      task: (_) => _controller.patches.tracks(project, flavor: flavor),
+    );
+    final staged = switch (_controller.store.stagedPatch(project.root)) {
+      final staged? when staged.release == release.version => staged,
+      _ => null,
+    };
+    final track = await _pickers.track(
+      tracks,
+      placeholder: 'With the patch on',
+      preferred: staged?.track,
+      notes: {
+        if (staged != null) staged.track: 'Patch ${staged.number}',
+      },
+    );
     if (track == null) {
       return;
     }
@@ -424,6 +439,10 @@ class ProjectFlows {
       final project? => _nextSetupStep(project),
       null => null,
     };
+    final staged = switch (project) {
+      final project? => _controller.store.stagedPatch(project.root),
+      null => null,
+    };
     final items = [
       QuickPickItem(label: header, enabled: false),
       separator,
@@ -433,6 +452,14 @@ class ProjectFlows {
             tooltip: 'Get started: step ${next.step} of 5.'),
         separator,
       ],
+      if (staged != null) ...[
+        item('Promote Patch ${staged.number}', cmdPromotePatch,
+            'circle-arrow-up',
+            description: 'To stable',
+            tooltip: 'Moves it from ${staged.track} to stable, for every '
+                'device on ${staged.release}.'),
+        separator,
+      ],
       if (project != null) ...[
         item('Patch…', cmdPatch, 'upload'),
         item('Check Patch…', cmdCheckPatch, 'shield-check',
@@ -440,6 +467,9 @@ class ProjectFlows {
                 'nothing.'),
         item('Preview Release…', cmdPreview, 'smartphone'),
         item('Release…', cmdRelease, 'rocket'),
+        separator,
+        item('Set Patch Track…', cmdSetPatchTrack, 'route'),
+        item('Roll Back Patch…', cmdRollBackPatch, 'history'),
         separator,
         item('Show Changes', cmdShowChanges, 'file-diff',
             tooltip: 'What changed since the release.'),

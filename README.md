@@ -38,7 +38,7 @@ The release's fingerprint comes from:
 ### 🚀 Release and patch
 - **Release** with your project's Flutter (fvm's, or the one Lumide uses), not Shorebird's latest.
 - **Same build, every time**: pick a run configuration and its flavor, entry point and dart-defines go to `shorebird release`. A patch reuses the build its release was made with, so the flags always match.
-- **Patch** to `staging`, `beta`, `stable` or your own track, with a rollout percentage.
+- **Patch** to one of your app's tracks, as Shorebird lists them, or a new one, with a rollout percentage.
 - **Blocked patch?** When Shorebird stops a patch for native or asset changes, you see why and can patch anyway without them.
 - **Check Patch**: a dry run that says what blocks a patch, and how much code an iOS patch shares with the release.
 - **Caught before the build**, not after the downloads:
@@ -46,7 +46,12 @@ The release's fingerprint comes from:
   - The version in `pubspec.yaml` is already released for that platform. The plugin offers the next one.
 - **A failed build says why**: the line of its output that matters, such as pub's "Because …" or Gradle's "What went wrong".
 - **Shorebird has the last word**: when a patch goes through, a change that didn't touch the build (a comment, unused code) stops showing as "Needs release".
-- **Preview** a release with a track's patch on a device, in a terminal with the app's logs.
+- **Preview** a release with a track's patch on a device, in a terminal with the app's logs. It starts on the track your last patch went to.
+
+### 🚦 Promote and roll back
+- **Promote**: after a patch to staging, the menu offers to promote it to stable, in one click.
+- **Set Patch Track**: move any patch to another track, or a new one. Moving a patch off stable doesn't take it back from devices that have it: roll it back for that.
+- **Roll Back Patch**: devices go back to the patch before it, or to the release, at their next start. Roll it forward again from the same menu.
 
 ### 🩺 Setup problems in Problems
 - **shorebird.yaml**: unknown keys (with the one you meant), a missing `app_id`, flavors without an app ID, bad values.
@@ -79,6 +84,9 @@ With `--builds`, it releases and patches the app on its Shorebird account.
 | `shorebird.patch` | **Shorebird: Patch** | `shorebird patch` for a release, to a track |
 | `shorebird.checkPatch` | **Shorebird: Check Patch** | `shorebird patch --dry-run` for each platform |
 | `shorebird.preview` | **Shorebird: Preview Release** | `shorebird preview` in a terminal |
+| `shorebird.setPatchTrack` | **Shorebird: Set Patch Track** | Moves a patch to another track, making it if it's new |
+| `shorebird.promotePatch` | **Shorebird: Promote Patch to Stable** | Moves your last staged patch to stable |
+| `shorebird.rollBackPatch` | **Shorebird: Roll Back Patch** | `shorebird patches rollback`, or `rollforward` for a rolled-back patch |
 | `shorebird.compareWithRelease` | **Shorebird: Compare with Release** | Pick the release and the tag, commit or code it was built from |
 | `shorebird.showChanges` | **Shorebird: Show Changes Since Release** | List and open what a patch can't ship |
 | `shorebird.chooseFlavor` | **Shorebird: Choose Flavor** | Which flavor's app the status bar and commands use |
@@ -106,7 +114,7 @@ With `shorebird_code_push` in your app, type in a Dart file:
 ## Requirements
 
 - **Lumide 0.25.0** or later.
-- **Shorebird CLI**: the plugin installs it for you. Rollouts need 1.6.139 or later.
+- **Shorebird CLI**: the plugin installs it for you. Rolling back needs 1.6.120 or later, and rollouts 1.6.139.
 - **git** for comparing with release tags. Without a repository, the plugin compares with releases made in Lumide.
 
 The plugin starts for Flutter apps, at the workspace's root or in a folder of a monorepo. In an app without Shorebird, it only shows the 🐦; pick **Not for this app** to hide it there.

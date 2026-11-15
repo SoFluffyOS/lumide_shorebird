@@ -453,6 +453,8 @@ Future<void> main(List<String> args) async {
     await previewScenario();
   });
 
+  await patchTrackScenarios();
+
   if (builds) {
     final onlyIndex = args.indexOf('--only');
     if (onlyIndex >= 0) {
@@ -664,5 +666,128 @@ Future<void> buildScenarios() async {
     context.window.onQuickPick = (items, placeholder) => null;
     await context.commands.executeCommand(cmdGetStarted);
     check(shownContains('All set', kind: 'pick'), 'all set');
+  });
+}
+
+/// Set Patch Track, Promote and Roll Back on a real patch, up to their
+/// confirm, which says no: they change nothing on Shorebird.
+Future<void> patchTrackScenarios() async {
+  final project = controller.active ?? ShorebirdProject(app);
+  final (releases, _) = await controller.releases.list(project, refresh: true);
+  ShorebirdRelease? release;
+  ShorebirdPatch? patch;
+  for (final candidate in releases ?? const <ShorebirdRelease>[]) {
+    final (patches, _) =
+        await controller.patches.list(project, candidate.version);
+    patch = patches?.where((patch) => !patch.isRolledBack).firstOrNull;
+    if (patch != null) {
+      release = candidate;
+      break;
+    }
+  }
+  if (release == null || patch == null) {
+    io.stdout.writeln('  (no patch yet: the patch track scenarios skip)');
+    return;
+  }
+  final version = release.version;
+  final number = patch.number;
+  final from = patch.track;
+  final target = switch (from) {
+    'stable' => 'staging',
+    _ => 'stable',
+  };
+  final tracks = await controller.patches.tracks(project, refresh: true);
+
+  await scenario('set patch track stops at its confirm', () async {
+    final confirms = <String>[];
+    context.window
+      ..shown.clear()
+      ..onQuickPick = pick({
+        'Set the track of · $version': 'Patch $number',
+        'Set the track of': version,
+        'Move Patch $number to': target,
+        'Roll out to': '100%',
+      })
+      ..onConfirm = (message) {
+        confirms.add(message);
+        return false;
+      };
+    await context.commands.executeCommand(cmdSetPatchTrack);
+    check(
+      confirms.any((message) => message
+          .contains('Move Patch $number of $version from $from to $target')),
+      'asks to move it: $confirms',
+    );
+    final trackPick = context.window.shown
+        .where((shown) => shown.text.startsWith('Move Patch $number to'))
+        .firstOrNull
+        ?.text;
+    check(
+      trackPick != null &&
+          !trackPick.contains(' $from ') &&
+          tracks.every(
+            (track) => track == from || trackPick.contains(track),
+          ),
+      "offers the app's tracks but its own: $trackPick, from $tracks",
+    );
+    check(!trackPick.toString().contains('beta') || tracks.contains('beta'),
+        'no beta track the app lacks');
+  });
+
+  if (from != 'stable') {
+    await scenario('promote takes the staged patch without asking', () async {
+      await controller.store.setStagedPatch(
+        project.root,
+        (release: version, number: number, track: from),
+      );
+      final confirms = <String>[];
+      context.window
+        ..shown.clear()
+        ..onQuickPick = pick({
+          'Roll out to': '100%',
+          'Shorebird': 'Never picked',
+        })
+        ..onConfirm = (message) {
+          confirms.add(message);
+          return false;
+        };
+      await context.commands.executeCommand(cmdPromotePatch);
+      check(
+        confirms.any((message) => message
+            .contains('Move Patch $number of $version from $from to stable')),
+        'asks to promote it: $confirms',
+      );
+      check(
+        !context.window.shown.any((shown) =>
+            shown.kind == 'pick' && shown.text.startsWith('Move to stable')),
+        'no release or patch picker',
+      );
+
+      context.window.onQuickPick = (items, placeholder) => null;
+      await context.commands.executeCommand(cmdMenu);
+      check(shownContains('Promote Patch $number (To stable)', kind: 'pick'),
+          'the menu offers promoting it');
+      await controller.store.setStagedPatch(project.root, null);
+    });
+  }
+
+  await scenario('roll back stops at its confirm', () async {
+    final confirms = <String>[];
+    context.window
+      ..shown.clear()
+      ..onQuickPick = pick({
+        'Roll back · $version': 'Patch $number',
+        'Roll back': version,
+      })
+      ..onConfirm = (message) {
+        confirms.add(message);
+        return false;
+      };
+    await context.commands.executeCommand(cmdRollBackPatch);
+    check(
+      confirms.any((message) =>
+          message.contains('Roll back Patch $number of $version on $from?')),
+      'asks to roll it back: $confirms',
+    );
   });
 }

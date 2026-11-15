@@ -142,7 +142,14 @@ class ReleaseFlows {
     }
     final (:project, :release, :platforms, :profile, :changes) = target;
 
-    final track = await _pickers.track(placeholder: 'Publish the patch to');
+    final tracks = await _window.withProgress(
+      title: 'Shorebird: Loading tracks',
+      task: (_) => _controller.patches.tracks(project, flavor: profile.flavor),
+    );
+    final track = await _pickers.track(
+      tracks,
+      placeholder: 'Publish the patch to',
+    );
     if (track == null) {
       return;
     }
@@ -245,6 +252,18 @@ class ReleaseFlows {
           1 => 'Patch ${numbers.single}',
           _ => 'The patch',
         };
+        _controller.patches.forget(project);
+        await _controller.store.setStagedPatch(
+          project.root,
+          switch ((track, numbers.length)) {
+            ('stable', _) || (_, 0) => null,
+            _ => (
+                release: release.version,
+                number: numbers.first,
+                track: track
+              ),
+          },
+        );
         await _say(
           switch (track) {
             'staging' => '$which for ${release.version} is on staging. Try '
