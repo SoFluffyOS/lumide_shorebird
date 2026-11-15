@@ -166,8 +166,9 @@ class SetupFlows {
           'A patch updates the Dart code of a release, without a store '
               "review. It can't change native code, plugins' native code or "
               'assets: those need a new release.',
-          'The app downloads a patch when it starts, and runs it from the '
-              'next start: to see one, close and reopen the app twice. Debug '
+          'The app downloads a patch in the background when it starts, and '
+              'runs it from the next start: keep the app open until the '
+              'download ends, then close it fully and open it again. Debug '
               'builds, the iOS Simulator and builds not made by Shorebird '
               'never get patches.',
           'Patches go to a track. Publish to staging, try it with Preview, '
