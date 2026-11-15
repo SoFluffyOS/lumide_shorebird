@@ -13,6 +13,8 @@ export 'src/constants.dart';
 export 'src/doctor/doctor_report.dart';
 export 'src/fingerprint/fingerprint.dart';
 export 'src/fingerprint/fingerprint_reader.dart';
+export 'src/flows/click.dart';
+export 'src/flows/notices.dart';
 export 'src/flows/pickers.dart';
 export 'src/flows/project_flows.dart';
 export 'src/flows/project_template.dart';

@@ -1,6 +1,7 @@
 import 'package:lumide_api/lumide_api.dart';
 import 'package:lumide_shorebird/src/baselines/baseline_store.dart';
 import 'package:lumide_shorebird/src/constants.dart';
+import 'package:lumide_shorebird/src/flows/click.dart';
 import 'package:lumide_shorebird/src/flows/project_flows.dart';
 import 'package:lumide_shorebird/src/flows/project_template.dart';
 import 'package:lumide_shorebird/src/flows/release_flows.dart';
@@ -58,7 +59,7 @@ class ShorebirdPlugin extends LumidePlugin {
         id: id,
         title: shorebirdCommandTitles[id] ?? id,
         category: pluginName,
-        callback: callback,
+        callback: ([args]) => atClick(args, () => callback(args)),
       );
     }
 

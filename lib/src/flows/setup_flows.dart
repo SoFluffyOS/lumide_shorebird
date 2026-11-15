@@ -5,6 +5,7 @@ import 'package:lumide_api/lumide_api.dart';
 import 'package:lumide_shorebird/src/cli/shorebird_account.dart';
 import 'package:lumide_shorebird/src/cli/shorebird_result.dart';
 import 'package:lumide_shorebird/src/constants.dart';
+import 'package:lumide_shorebird/src/flows/click.dart';
 import 'package:lumide_shorebird/src/project/shorebird_project.dart';
 import 'package:lumide_shorebird/src/shorebird_controller.dart';
 
@@ -79,10 +80,6 @@ class SetupFlows {
     ];
     final next = steps.indexWhere((step) => !step.done);
 
-    final position = switch (args?['position']) {
-      {'x': final num x, 'y': final num y} => {'x': x.toInt(), 'y': y.toInt()},
-      _ => null,
-    };
     final picked = await _window.showQuickPick(
       [
         QuickPickItem(
@@ -136,7 +133,7 @@ class SetupFlows {
           ),
       ],
       placeholder: 'Shorebird',
-      position: position,
+      position: clickPosition,
     );
 
     switch (picked?.payload) {
@@ -152,7 +149,7 @@ class SetupFlows {
       case final String command:
         await _context.commands.executeCommand(
           command,
-          {if (position != null) 'position': position},
+          clickArgs,
         );
     }
   }
@@ -162,7 +159,7 @@ class SetupFlows {
   static const _dismiss = '\u0000dismiss';
 
   /// The few ideas a newcomer needs, in one message.
-  Future<void> explain() => _window.showMessage(
+  Future<void> explain() => _controller.notices.ask(
         [
           'A release is a build of your app made with Shorebird. You ship it '
               'to the stores like any build.',
@@ -177,8 +174,11 @@ class SetupFlows {
               'then promote it to stable for everyone.',
           'The status bar says whether your code can ship as a patch: '
               'Patchable, or Needs release.',
+          "Open Shorebird's docs?",
         ].join('\n\n'),
-        title: 'How code push works',
+        () async {
+          await _window.openUrl(docsUrl);
+        },
       );
 
   /// Runs the official installer in a terminal, then watches for Shorebird
@@ -374,7 +374,7 @@ class SetupFlows {
       title: pluginName,
     );
     if (release) {
-      await _context.commands.executeCommand(cmdRelease);
+      await _context.commands.executeCommand(cmdRelease, clickArgs);
     }
   }
 
@@ -420,6 +420,7 @@ class SetupFlows {
           QuickPickItem(label: org.name, icon: 'users', payload: org.id),
       ],
       placeholder: 'Organization for $name',
+      position: clickPosition,
     );
     return switch (picked?.payload) {
       final String id => id,
@@ -455,12 +456,7 @@ class SetupFlows {
     }
 
     await _say(
-      'Added shorebird_code_push. Import '
-      'package:shorebird_code_push/shorebird_code_push.dart, then type '
-      'shorebirdUpdate for a check-and-download snippet, or '
-      'shorebirdRestartRequired to know when to ask for a restart.\n\n'
-      'Shorebird already checks at every start. To check only from your code, '
-      'set auto_update: false in shorebird.yaml.',
+      'Added shorebird_code_push. Type shorebirdUpdate in Dart for a snippet.',
     );
   }
 
@@ -486,7 +482,7 @@ class SetupFlows {
   }
 
   Future<void> _say(String message, {MessageType type = MessageType.info}) =>
-      _window.showMessage(message, title: pluginName, type: type);
+      _controller.notices.say(message, type: type);
 
   void dispose() => _installWatch?.dispose();
 }

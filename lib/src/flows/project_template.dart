@@ -3,7 +3,6 @@ import 'dart:math' as math;
 import 'package:lumide_api/lumide_api.dart';
 import 'package:lumide_shorebird/src/cli/shorebird_account.dart';
 import 'package:lumide_shorebird/src/cli/shorebird_result.dart';
-import 'package:lumide_shorebird/src/constants.dart';
 import 'package:lumide_shorebird/src/flows/setup_flows.dart';
 import 'package:lumide_shorebird/src/shorebird_controller.dart';
 
@@ -72,10 +71,9 @@ class ProjectTemplate {
       workingDirectory: request.path,
     );
     if (result case final ShorebirdFailure failure) {
-      await _controller.context.window.showMessage(
+      await _controller.notices.say(
         "The app is created, but Shorebird isn't set up in it yet: "
         '${failure.fullMessage}\n\nFinish with Shorebird: Get Started.',
-        title: pluginName,
         type: MessageType.warning,
       );
     }

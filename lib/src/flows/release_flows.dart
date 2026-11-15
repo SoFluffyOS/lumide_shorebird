@@ -125,8 +125,8 @@ class ReleaseFlows {
           flutterVersion: released?.flutterVersion,
         );
         await _say(
-          'Release $releasedVersion is on Shorebird. Ship the build it made '
-          'to the stores, then patch it with Shorebird: Patch.',
+          'Release $releasedVersion is on Shorebird. Ship its build to the '
+          'stores.',
         );
       case final ShorebirdFailure failure:
         await _sayFailure('The release failed.', failure, build: true);
@@ -246,14 +246,12 @@ class ReleaseFlows {
           _ => 'The patch',
         };
         await _say(
-          '$which for release ${release.version} is on $track. '
-          '${switch (track) {
-            'staging' => 'Try it with Shorebird: Preview Release on the '
-                'staging track, close and reopen the app twice, then '
-                'promote it from the console.',
-            _ => 'Devices download it the next time the app starts, and run '
-                'it from the start after.',
-          }}',
+          switch (track) {
+            'staging' => '$which for ${release.version} is on staging. Try '
+                'it: Shorebird: Preview Release.',
+            _ => '$which for ${release.version} is on $track. Devices get '
+                'it at their next start.',
+          },
         );
       case final ShorebirdFailure failure:
         await _sayFailure('The patch failed.', failure, build: true);
@@ -436,7 +434,7 @@ class ReleaseFlows {
       };
 
   Future<void> _say(String message, {MessageType type = MessageType.info}) =>
-      _window.showMessage(message, title: pluginName, type: type);
+      _controller.notices.say(message, type: type);
 
   /// [version], or when it is already released for one of [platforms], the
   /// next version, once the user agrees to write it to pubspec.yaml. Null to
@@ -474,8 +472,7 @@ class ReleaseFlows {
     if (next == null || bumped == null) {
       await _say(
         '$version is already released for '
-        '${taken.map(platformName).join(' and ')}. Raise the version in '
-        'pubspec.yaml, then release again.',
+        '${taken.map(platformName).join(' and ')}. Raise it in pubspec.yaml.',
         type: MessageType.warning,
       );
       return null;
@@ -558,13 +555,17 @@ class ReleaseFlows {
       true => _controller.runner.lastCause,
       false => null,
     };
-    await _say(
-      switch (cause) {
-        final cause? => '$what $cause\n\nThe Shorebird output has the '
-            'details.',
-        null => '$what ${failure.fullMessage}',
+    if (cause == null) {
+      await _say('$what ${failure.fullMessage}', type: MessageType.error);
+      return;
+    }
+
+    await _controller.notices.ask(
+      "$what\n\n$cause\n\nShow Shorebird's output?",
+      () async {
+        final output = await _controller.runner.output();
+        await output.show();
       },
-      type: MessageType.error,
     );
   }
 }

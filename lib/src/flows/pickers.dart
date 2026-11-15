@@ -1,5 +1,6 @@
 import 'package:lumide_api/lumide_api.dart';
 import 'package:lumide_shorebird/src/cli/shorebird_release.dart';
+import 'package:lumide_shorebird/src/flows/click.dart';
 import 'package:lumide_shorebird/src/project/build_profile.dart';
 
 /// The quick picks the release, patch and preview flows share.
@@ -40,6 +41,7 @@ class Pickers {
           ),
       ],
       placeholder: placeholder,
+      position: clickPosition,
     );
     return releases
         .where((release) => release.version == picked?.payload)
@@ -76,6 +78,7 @@ class Pickers {
           ),
       ],
       placeholder: placeholder,
+      position: clickPosition,
     );
     return switch (picked?.payload) {
       final String payload => payload.split(','),
@@ -98,13 +101,19 @@ class Pickers {
             label: profile.name,
             description: switch (profile.summary) {
               '' => 'lib/main.dart',
-              final summary => summary,
+              final summary when summary.length <= 24 => summary,
+              _ => null,
+            },
+            tooltip: switch (profile.summary) {
+              final summary when summary.length > 24 => summary,
+              _ => null,
             },
             icon: 'play',
             payload: index,
           ),
       ],
       placeholder: placeholder,
+      position: clickPosition,
     );
     return switch (picked?.payload) {
       final int index => profiles[index],
@@ -139,6 +148,7 @@ class Pickers {
         ),
       ],
       placeholder: placeholder,
+      position: clickPosition,
     );
     return switch (picked?.payload) {
       '' => switch (await _window.showInputBox(
@@ -168,6 +178,7 @@ class Pickers {
           ),
       ],
       placeholder: 'Roll out to',
+      position: clickPosition,
     );
     return switch (picked?.payload) {
       final int percent => percent,

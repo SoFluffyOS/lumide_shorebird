@@ -9,6 +9,8 @@ import 'package:lumide_shorebird/src/cli/shorebird_result.dart';
 import 'package:lumide_shorebird/src/constants.dart';
 import 'package:lumide_shorebird/src/doctor/doctor_report.dart';
 import 'package:lumide_shorebird/src/fingerprint/fingerprint_reader.dart';
+import 'package:lumide_shorebird/src/flows/click.dart';
+import 'package:lumide_shorebird/src/flows/notices.dart';
 import 'package:lumide_shorebird/src/project/shorebird_project.dart';
 import 'package:lumide_shorebird/src/services/flutter_version.dart';
 import 'package:lumide_shorebird/src/services/patchability_service.dart';
@@ -45,6 +47,9 @@ class ShorebirdController {
   }
 
   final LumideContext context;
+
+  /// Toasts for a line, dialogs for more.
+  late final notices = Notices(context.window);
   final BaselineStore store;
   final void Function(String message) log;
   final ShorebirdCli cli;
@@ -328,12 +333,11 @@ class ShorebirdController {
         .toList();
     if (candidates.isEmpty) {
       if (!initialized) {
-        await context.window.showMessage(
+        await notices.say(
           switch (projects.isEmpty) {
             true => 'Open a Flutter app to set up Shorebird.',
             false => 'Shorebird is already set up in this workspace.',
           },
-          title: pluginName,
         );
         return null;
       }
@@ -346,7 +350,7 @@ class ShorebirdController {
         title: pluginName,
       );
       if (start && projects.isNotEmpty) {
-        await context.commands.executeCommand(cmdGetStarted);
+        await context.commands.executeCommand(cmdGetStarted, clickArgs);
       }
       return null;
     }
@@ -362,11 +366,12 @@ class ShorebirdController {
         for (final project in candidates)
           QuickPickItem(
             label: project.name,
-            description: project.root,
+            tooltip: project.root,
             payload: project.root,
           ),
       ],
       placeholder: 'Flutter app',
+      position: clickPosition,
     );
     return projects[picked?.payload];
   }
@@ -379,7 +384,7 @@ class ShorebirdController {
         title: pluginName,
       );
       if (install) {
-        await context.commands.executeCommand(cmdInstall);
+        await context.commands.executeCommand(cmdInstall, clickArgs);
       }
       return false;
     }
@@ -397,7 +402,7 @@ class ShorebirdController {
       title: pluginName,
     );
     if (login) {
-      await context.commands.executeCommand(cmdLogin);
+      await context.commands.executeCommand(cmdLogin, clickArgs);
     }
     return false;
   }
@@ -432,24 +437,19 @@ class ShorebirdController {
         final report = DoctorReport.from(data, project.root);
         await _publishDoctor(project, report);
         if (!quiet) {
-          await context.window.showMessage(
+          await notices.say(
             switch (report.count) {
               0 => 'Shorebird found no issues.',
               1 => 'Shorebird found 1 issue. It is in Problems.',
               final count => 'Shorebird found $count issues. They are in '
                   'Problems.',
             },
-            title: pluginName,
           );
         }
       case final ShorebirdFailure failure:
         log('shorebird doctor failed: ${failure.fullMessage}');
         if (!quiet) {
-          await context.window.showMessage(
-            failure.fullMessage,
-            title: pluginName,
-            type: MessageType.error,
-          );
+          await notices.say(failure.fullMessage, type: MessageType.error);
         }
     }
   }
@@ -683,11 +683,9 @@ class ShorebirdController {
     unawaited(
       _guard('the debug tip', () async {
         await store.setFlag(project.root, flagDebugTip);
-        await context.window.showMessage(
-          'Runs from Lumide never get Shorebird patches: only builds made by '
-          'Shorebird: Release do. To try a patch, publish it to staging, then '
-          'use Shorebird: Preview Release and reopen the app twice.',
-          title: pluginName,
+        await notices.say(
+          "Runs from Lumide don't get patches. To try one: Shorebird: "
+          'Preview Release.',
         );
       }),
     );

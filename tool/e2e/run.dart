@@ -278,16 +278,26 @@ Future<void> main(List<String> args) async {
         'doctor says what it found');
   });
 
-  await scenario('compare with the release tag', () async {
+  await scenario('compare with the release tag, from a click', () async {
+    const click = {'x': 640, 'y': 880};
     context.window
+      ..pickPositions.clear()
       ..onQuickPick = pick({
         'Compare the code with release': '1.0.0+1',
         'was built from': 'v1.0.0+1',
+        'Shorebird': 'Compare with Release…',
       })
       ..onInput = (prompt, value) => '1.0.0+1';
-    await context.commands.executeCommand(cmdCompare);
-    check(shownContains('a patch can ship this code', kind: 'message'),
+    await context.commands.executeCommand(cmdMenu, {'position': click});
+    check(shownContains('A patch can ship this code', kind: 'message'),
         'patchable right after the tag');
+    final positions = context.window.pickPositions;
+    check(
+      positions.length >= 2 &&
+          positions.every((position) =>
+              position?['x'] == click['x'] && position?['y'] == click['y']),
+      'the menu and its submenus open at the click: $positions',
+    );
     check(context.statusBar.text == 'Patchable', 'status: Patchable');
   });
 
@@ -370,12 +380,11 @@ Future<void> main(List<String> args) async {
     );
     context.launch.start(event);
     await Future<void>.delayed(const Duration(milliseconds: 300));
-    check(shownContains('never get Shorebird patches', kind: 'message'),
-        'the tip shows');
+    check(shownContains("don't get patches", kind: 'message'), 'the tip shows');
     forget();
     context.launch.start(event);
     await Future<void>.delayed(const Duration(milliseconds: 300));
-    check(!shownContains('never get Shorebird patches'), 'only once');
+    check(!shownContains("don't get patches"), 'only once');
   });
 
   await scenario('flavors: none here', () async {
@@ -435,6 +444,15 @@ Future<void> main(List<String> args) async {
     await buildScenarios();
     buildsRunning = false;
   }
+
+  await scenario('every toast is short enough to read', () async {
+    final long = [
+      for (final shown in context.window.shown)
+        if (shown.kind.startsWith('message ') && !Notices.fitsToast(shown.text))
+          shown.text,
+    ];
+    check(long.isEmpty, 'toasts fit: $long');
+  });
 
   await scenario('deactivate', () async {
     await plugin.onDeactivate();
@@ -541,8 +559,7 @@ Future<void> buildScenarios() async {
   await scenario('check a patch (a real dry run)', () async {
     context.window.onQuickPick = pick({'Check a patch': released});
     await context.commands.executeCommand(cmdCheckPatch);
-    check(shownContains('nothing blocks a patch', kind: 'message'),
-        'nothing blocks it');
+    check(shownContains('nothing blocks a patch'), 'nothing blocks it');
   });
 
   await scenario('patch to staging (a real patch)', () async {
@@ -556,7 +573,7 @@ Future<void> buildScenarios() async {
           message.contains('asks for Dart');
     await context.commands.executeCommand(cmdPatch);
     check(
-      shownContains('for release $released is on staging', kind: 'message'),
+      shownContains('for $released is on staging', kind: 'message'),
       'patched to staging',
     );
     check(controller.store.flag(app, flagPatched), 'First patch is done');

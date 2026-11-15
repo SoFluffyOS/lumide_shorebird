@@ -6,6 +6,7 @@ import 'package:lumide_shorebird/src/cli/shorebird_release.dart';
 import 'package:lumide_shorebird/src/cli/shorebird_result.dart';
 import 'package:lumide_shorebird/src/constants.dart';
 import 'package:lumide_shorebird/src/fingerprint/fingerprint.dart';
+import 'package:lumide_shorebird/src/flows/click.dart';
 import 'package:lumide_shorebird/src/flows/pickers.dart';
 import 'package:lumide_shorebird/src/project/shorebird_project.dart';
 import 'package:lumide_shorebird/src/services/releases_service.dart';
@@ -149,6 +150,7 @@ class ProjectFlows {
         ),
       ],
       placeholder: 'Release $version was built from',
+      position: clickPosition,
     );
 
     final Baseline baseline;
@@ -193,9 +195,9 @@ class ProjectFlows {
     final patchability = _controller.patchability.of(project);
     await _say(
       switch (patchability.releaseChanges.length) {
-        0 => 'Comparing with ${baseline.label}: a patch can ship this code.',
-        final count => 'Comparing with ${baseline.label}: $count native '
-            "change(s) a patch can't ship. They are marked in Problems.",
+        0 => 'A patch can ship this code, compared with ${baseline.label}.',
+        1 => '1 change needs a release. It is in Problems.',
+        final count => '$count changes need a release. They are in Problems.',
       },
     );
   }
@@ -277,6 +279,7 @@ class ProjectFlows {
           ),
       ],
       placeholder: 'Changes since ${baseline.label} (${baseline.origin})',
+      position: clickPosition,
     );
     if (picked?.payload case final String path) {
       await _controller.context.editor.openDocument(Uri.file(path).toString());
@@ -300,19 +303,20 @@ class ProjectFlows {
       [
         QuickPickItem(
           label: 'No flavor',
-          description: project.yaml.appId ?? '',
+          tooltip: project.yaml.appId,
           picked: current == null,
           payload: '',
         ),
         for (final MapEntry(key: flavor, value: appId) in flavors.entries)
           QuickPickItem(
             label: flavor,
-            description: appId,
+            tooltip: appId,
             picked: flavor == current,
             payload: flavor,
           ),
       ],
       placeholder: 'Flavor',
+      position: clickPosition,
     );
     if (picked?.payload case final String flavor) {
       await _controller.store.setFlavor(
@@ -378,10 +382,6 @@ class ProjectFlows {
   /// The status bar's menu: what fits the active project now.
   Future<void> menu([Map<String, dynamic>? args]) async {
     final project = _controller.active;
-    final position = switch (args?['position']) {
-      {'x': final num x, 'y': final num y} => {'x': x.toInt(), 'y': y.toInt()},
-      _ => null,
-    };
     final installed = _controller.cli.executable != null ||
         await _controller.cli.locate() != null;
     if (!installed ||
@@ -389,7 +389,7 @@ class ProjectFlows {
         !(project?.isInitialized ?? false)) {
       await _controller.context.commands.executeCommand(
         cmdGetStarted,
-        {if (position != null) 'position': position},
+        clickArgs,
       );
       return;
     }
@@ -402,7 +402,6 @@ class ProjectFlows {
     final header = [
       project?.name ?? 'Shorebird',
       if (flavor != null) flavor,
-      account?.label ?? 'signed out',
     ].join(' · ');
 
     QuickPickItem item(
@@ -442,7 +441,8 @@ class ProjectFlows {
         item('Preview Release…', cmdPreview, 'smartphone'),
         item('Release…', cmdRelease, 'rocket'),
         separator,
-        item('Show Changes Since Release', cmdShowChanges, 'file-diff'),
+        item('Show Changes', cmdShowChanges, 'file-diff',
+            tooltip: 'What changed since the release.'),
         item('Compare with Release…', cmdCompare, 'git-compare'),
         if (project.yaml.flavors.isNotEmpty)
           item('Choose Flavor…', cmdChooseFlavor, 'layers',
@@ -452,7 +452,8 @@ class ProjectFlows {
       separator,
       switch (account) {
         null => item('Log In', cmdLogin, 'log-in'),
-        _ => item('Log Out', cmdLogout, 'log-out'),
+        final account => item('Log Out', cmdLogout, 'log-out',
+            tooltip: 'Signed in as ${account.label}.'),
       },
       item('Open Console', cmdOpenConsole, 'external-link'),
       item('Get Started', cmdGetStarted, 'book-open',
@@ -462,12 +463,12 @@ class ProjectFlows {
     final picked = await _window.showQuickPick(
       items,
       placeholder: 'Shorebird',
-      position: position,
+      position: clickPosition,
     );
     if (picked?.payload case final String command) {
       await _controller.context.commands.executeCommand(
         command,
-        {if (position != null) 'position': position},
+        clickArgs,
       );
     }
   }
@@ -529,5 +530,5 @@ class ProjectFlows {
       );
 
   Future<void> _say(String message, {MessageType type = MessageType.info}) =>
-      _window.showMessage(message, title: pluginName, type: type);
+      _controller.notices.say(message, type: type);
 }
