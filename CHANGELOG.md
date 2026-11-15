@@ -5,7 +5,7 @@
 > Requires Lumide 0.25.0 or later.
 
 - Initial release of Shorebird code push for Lumide IDE.
-- Get Started: install Shorebird, sign in, add it to your app, release and patch, step by step, with how code push works in plain words. Or create a new **App with Shorebird**.
+- Get Started: install Shorebird, sign in, add it to your app, release and patch, step by step, with how code push works in plain words. Or create a new **App with Shorebird**, ready for its first release.
 - Tips where newcomers trip: debug runs never get patches, a patch shows from the second start, iOS previews need a real device.
 - See whether your code can ship as a patch, in the status bar and on the changed files: native files, plugins with native code and assets, compared with your release by a fingerprint kept when you release from Lumide, found from a git tag, or picked by you.
 - Release with your project's Flutter and a run configuration's flavor, entry point and dart-defines; patch with the same build to a track, with a rollout; patch anyway without the changes Shorebird blocks.

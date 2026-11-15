@@ -17,7 +17,7 @@ Open a Flutter app and click the 🐦 in the status bar, or run **Shorebird: Get
 4. **Make your first release**, and ship that build to the stores.
 5. **Ship your first patch**: change some Dart code, patch to staging, preview it.
 
-**How code push works** explains releases, patches and tracks in one screen. Starting fresh? **New Project › Flutter › App with Shorebird** creates the app and sets up Shorebird in one go.
+**How code push works** explains releases, patches and tracks in one screen. Starting fresh? **New Project › Flutter › App with Shorebird** creates the app and sets up Shorebird in one go: on the Dart version Shorebird's Flutter has, with `shorebird_code_push` added.
 
 The plugin also tells you the things everyone trips on, right when they matter:
 - Runs from Lumide are debug builds: they never get patches.

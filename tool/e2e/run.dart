@@ -419,8 +419,26 @@ Future<void> main(List<String> args) async {
         'the app exists');
     check(!io.Directory(p.join(parent, 'e2e_app', 'web')).existsSync(),
         'only the platforms asked for');
+    final pubspecFile = io.File(p.join(parent, 'e2e_app', 'pubspec.yaml'));
+    check(pubspecFile.readAsStringSync().contains('shorebird_code_push:'),
+        'shorebird_code_push is added');
+
     controller.cli.configuredPath = configured;
-    await controller.cli.locate();
+    final executable = await controller.cli.locate();
+    final shorebirdDart = switch (executable) {
+      final executable? => ShorebirdFlutter.resolve(executable)?.dart,
+      null => null,
+    };
+    if (executable != null && shorebirdDart != null) {
+      ProjectTemplate.fitShorebirdDart(
+        p.join(parent, 'e2e_app'),
+        executable,
+      );
+      check(
+        Pubspec.parse(pubspecFile.readAsStringSync()).allowsDart(shorebirdDart),
+        "the app's Dart allows Shorebird's Dart $shorebirdDart",
+      );
+    }
   });
 
   await scenario('preview runs in a terminal with the right flags', () async {
