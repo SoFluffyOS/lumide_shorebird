@@ -45,4 +45,21 @@ void main() {
     expect(Notices.fitsToast('a' * (Notices.toastLength + 1)), isFalse);
     expect(Notices.fitsToast('The release failed.\n\nBecause…'), isFalse);
   });
+
+  test("the template's main.dart keeps the Material import Flutter wrote", () {
+    expect(
+      materialImportOf("import 'package:material_ui/material_ui.dart';\n"),
+      'package:material_ui/material_ui.dart',
+    );
+    expect(
+      materialImportOf("import 'package:flutter/material.dart';\n"),
+      'package:flutter/material.dart',
+    );
+    expect(materialImportOf('void main() {}'), 'package:flutter/material.dart');
+
+    final main = templateMain('package:material_ui/material_ui.dart');
+    expect(main, startsWith("import 'package:material_ui/material_ui.dart';"));
+    expect(main, contains('class CodePushCard'));
+    expect(main, isNot(contains('{{')));
+  });
 }

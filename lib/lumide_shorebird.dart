@@ -22,6 +22,7 @@ export 'src/flows/project_flows.dart';
 export 'src/flows/project_template.dart';
 export 'src/flows/release_flows.dart';
 export 'src/flows/setup_flows.dart';
+export 'src/flows/template_main.dart';
 export 'src/plugin_files.dart';
 export 'src/project/build_profile.dart';
 export 'src/project/pubspec.dart';

@@ -6,12 +6,14 @@ import 'package:lumide_shorebird/src/cli/shorebird_account.dart';
 import 'package:lumide_shorebird/src/cli/shorebird_flutter.dart';
 import 'package:lumide_shorebird/src/cli/shorebird_result.dart';
 import 'package:lumide_shorebird/src/flows/setup_flows.dart';
+import 'package:lumide_shorebird/src/flows/template_main.dart';
 import 'package:lumide_shorebird/src/project/pubspec.dart';
 import 'package:lumide_shorebird/src/shorebird_controller.dart';
 import 'package:path/path.dart' as p;
 
 /// New Project › Flutter › App with Shorebird: `flutter create`, with the
-/// Dart version Shorebird's Flutter has and `shorebird_code_push`, then
+/// Dart version Shorebird's Flutter has, `shorebird_code_push` and a
+/// counter that shows its patch and checks for a new one, then
 /// `shorebird init` when Shorebird is installed and signed in. Otherwise
 /// the app opens with Get Started waiting in the status bar.
 class ProjectTemplate {
@@ -102,6 +104,22 @@ class ProjectTemplate {
         "Couldn't add shorebird_code_push to ${request.name}: "
         '${_lastLines(added)}',
       );
+      return;
+    }
+
+    writeCodePushMain(request.path);
+  }
+
+  /// Writes the template's `lib/main.dart`, which shows the patch the app
+  /// runs and checks for a new one, over `flutter create`'s counter, with
+  /// the Material import that Flutter wrote.
+  static void writeCodePushMain(String path) {
+    final file = io.File(p.join(path, 'lib', 'main.dart'));
+    try {
+      final created = file.readAsStringSync();
+      file.writeAsStringSync(templateMain(materialImportOf(created)));
+    } on io.FileSystemException {
+      return;
     }
   }
 

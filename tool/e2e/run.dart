@@ -422,6 +422,19 @@ Future<void> main(List<String> args) async {
     final pubspecFile = io.File(p.join(parent, 'e2e_app', 'pubspec.yaml'));
     check(pubspecFile.readAsStringSync().contains('shorebird_code_push:'),
         'shorebird_code_push is added');
+    final mainSource = io.File(p.join(parent, 'e2e_app', 'lib', 'main.dart'))
+        .readAsStringSync();
+    check(
+      mainSource.contains('class CodePushCard') &&
+          mainSource.contains('shorebird_code_push.dart'),
+      'main.dart shows the patch and checks for one',
+    );
+    final analyzed = await io.Process.run(
+      'flutter',
+      ['analyze', 'lib'],
+      workingDirectory: p.join(parent, 'e2e_app'),
+    );
+    check(analyzed.exitCode == 0, 'the app analyzes clean: ${analyzed.stdout}');
 
     controller.cli.configuredPath = configured;
     final executable = await controller.cli.locate();
