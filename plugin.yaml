@@ -32,6 +32,11 @@ configuration:
     default: true
     title: 'Run Doctor on Save'
     description: 'Run shorebird doctor when AndroidManifest.xml, the Xcode project, entitlements, Gradle files or shorebird.yaml are saved, and show its issues in Problems.'
+  - key: shorebird.checkForUpdates
+    type: boolean
+    default: true
+    title: 'Check for Updates'
+    description: 'Check once a day whether a new Shorebird is out, and offer to update it from the Shorebird menu.'
 
 contributes:
   projectTemplates:
@@ -75,6 +80,9 @@ contributes:
       category: 'Shorebird'
     - id: shorebird.install
       title: 'Shorebird: Install'
+      category: 'Shorebird'
+    - id: shorebird.update
+      title: 'Shorebird: Update'
       category: 'Shorebird'
     - id: shorebird.addUpdater
       title: 'Shorebird: Check for Patches in the App'

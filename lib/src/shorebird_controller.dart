@@ -19,6 +19,7 @@ import 'package:lumide_shorebird/src/services/releases_service.dart';
 import 'package:lumide_shorebird/src/services/shorebird_runner.dart';
 import 'package:lumide_shorebird/src/services/status_bar_service.dart';
 import 'package:lumide_shorebird/src/services/terminal_runner.dart';
+import 'package:lumide_shorebird/src/services/updates_service.dart';
 import 'package:path/path.dart' as p;
 
 /// The plugin's state: the workspace's Shorebird projects, the active one,
@@ -30,7 +31,8 @@ class ShorebirdController {
     required this.log,
     String? iconPath,
   })  : cli = ShorebirdCli(context.shell),
-        statusBar = StatusBarService(context, iconPath: iconPath) {
+        statusBar = StatusBarService(context, iconPath: iconPath),
+        updates = UpdatesService(context.shell) {
     releases = ReleasesService(cli);
     patches = PatchesService(cli);
     runner = ShorebirdRunner(context, cli);
@@ -56,6 +58,7 @@ class ShorebirdController {
   final void Function(String message) log;
   final ShorebirdCli cli;
   final StatusBarService statusBar;
+  final UpdatesService updates;
   late final ReleasesService releases;
   late final PatchesService patches;
   late final ShorebirdRunner runner;
@@ -70,9 +73,11 @@ class ShorebirdController {
   ShorebirdProject? active;
   ShorebirdAccount? account;
   var doctorOnSave = true;
+  var checkForUpdates = true;
 
   final _subscriptions = <LumideDisposable>[];
   final _doctorTimers = <String, Timer>{};
+  Timer? _updateTimer;
   final _doctorPaths = <String, Set<String>>{};
   final _autoBaselineTried = <String, DateTime>{};
   final _doctorsRunning = <String, Future<ShorebirdResult>>{};
@@ -118,6 +123,50 @@ class ShorebirdController {
         await runDoctor(project, quiet: true);
       }
     }));
+    _scheduleUpdateChecks();
+  }
+
+  /// How often [lookForUpdate] runs while Lumide stays open.
+  static const updateCheckInterval = Duration(days: 1);
+
+  /// Store flags are per project; a Shorebird update concerns them all.
+  static const _everyProject = '';
+
+  void _scheduleUpdateChecks() {
+    _updateTimer?.cancel();
+    _updateTimer = null;
+    if (!checkForUpdates) {
+      updates.available = null;
+      return;
+    }
+    unawaited(_guard('checking for a Shorebird update', lookForUpdate));
+    _updateTimer = Timer.periodic(
+      updateCheckInterval,
+      (_) =>
+          unawaited(_guard('checking for a Shorebird update', lookForUpdate)),
+    );
+  }
+
+  /// Checks for a newer Shorebird, and says so once for each version.
+  Future<void> lookForUpdate() async {
+    final executable = cli.executable;
+    if (!checkForUpdates || executable == null) {
+      return;
+    }
+
+    final update = await updates.check(executable);
+    if (update == null || _disposed) {
+      return;
+    }
+    final flag = 'updateNotified:${update.latest}';
+    if (store.flag(_everyProject, flag)) {
+      return;
+    }
+
+    await store.setFlag(_everyProject, flag);
+    await notices.say(
+      'Shorebird ${update.latest} is out. Update it from the Shorebird menu.',
+    );
   }
 
   /// Refreshes every project, the active one first.
@@ -156,6 +205,16 @@ class ShorebirdController {
     }
     doctorOnSave =
         await context.workspace.getConfiguration(settingDoctorOnSave) != false;
+
+    final checks =
+        await context.workspace.getConfiguration(settingCheckForUpdates) !=
+            false;
+    if (checks != checkForUpdates) {
+      checkForUpdates = checks;
+      if (_subscriptions.isNotEmpty) {
+        _scheduleUpdateChecks();
+      }
+    }
   }
 
   /// Finds the workspace's Shorebird projects, and its Flutter apps without
@@ -742,6 +801,7 @@ class ShorebirdController {
     for (final timer in _doctorTimers.values) {
       timer.cancel();
     }
+    _updateTimer?.cancel();
     await cli.dispose();
     await _guard('closing', () async {
       await patchability.dispose();

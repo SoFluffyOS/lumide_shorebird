@@ -452,6 +452,11 @@ class ProjectFlows {
             tooltip: 'Get started: step ${next.step} of 5.'),
         separator,
       ],
+      if (_controller.updates.available case final update?) ...[
+        item('Update Shorebird', cmdUpdate, 'download',
+            description: update.latest, tooltip: 'You have ${update.current}.'),
+        separator,
+      ],
       if (staged != null) ...[
         item('Promote Patch ${staged.number}', cmdPromotePatch,
             'circle-arrow-up',

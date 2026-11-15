@@ -23,6 +23,9 @@ class ShorebirdRunner {
   /// Whether a run is going in [project].
   bool isBusy(ShorebirdProject project) => _busy.contains(project.root);
 
+  /// Whether a run is going in any project.
+  bool get isRunning => _busy.isNotEmpty;
+
   Future<LumideOutputChannel> output() async =>
       _output ??= await _context.window.createOutputChannel('Shorebird');
 

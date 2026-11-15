@@ -16,4 +16,5 @@
 - Pass Shorebird the Android SDK when `ANDROID_HOME` isn't set.
 - `shorebird.yaml`, `pubspec.yaml` and `shorebird doctor` problems in Problems, on the file and line they're about.
 - Sign in through your browser, log out, and choose a flavor.
+- Know when a new Shorebird is out, and update it from the menu. Turn the check off with `shorebird.checkForUpdates`.
 - Add `shorebird_code_push` to check for patches in the app, with snippets for its updater.

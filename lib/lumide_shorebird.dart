@@ -35,5 +35,6 @@ export 'src/services/releases_service.dart';
 export 'src/services/shorebird_runner.dart';
 export 'src/services/status_bar_service.dart';
 export 'src/services/terminal_runner.dart';
+export 'src/services/updates_service.dart';
 export 'src/shorebird_controller.dart';
 export 'src/shorebird_plugin.dart';

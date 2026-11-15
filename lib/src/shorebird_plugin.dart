@@ -41,6 +41,7 @@ class ShorebirdPlugin extends LumidePlugin {
       cmdMenu: projects.menu,
       cmdGetStarted: setup.getStarted,
       cmdInstall: ([_]) => setup.install(),
+      cmdUpdate: ([_]) => setup.update(),
       cmdAddUpdater: ([_]) => setup.addUpdater(),
       cmdRelease: ([_]) => releases.release(),
       cmdPatch: ([_]) => releases.patch(),

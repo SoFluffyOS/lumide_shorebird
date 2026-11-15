@@ -3,6 +3,7 @@ const pluginName = 'Shorebird';
 const cmdMenu = 'shorebird.menu';
 const cmdGetStarted = 'shorebird.getStarted';
 const cmdInstall = 'shorebird.install';
+const cmdUpdate = 'shorebird.update';
 const cmdAddUpdater = 'shorebird.addUpdater';
 const cmdRelease = 'shorebird.release';
 const cmdPatch = 'shorebird.patch';
@@ -28,6 +29,7 @@ const Map<String, String> shorebirdCommandTitles = {
   cmdMenu: 'Shorebird: Menu',
   cmdGetStarted: 'Shorebird: Get Started',
   cmdInstall: 'Shorebird: Install',
+  cmdUpdate: 'Shorebird: Update',
   cmdAddUpdater: 'Shorebird: Check for Patches in the App',
   cmdRelease: 'Shorebird: Release',
   cmdPatch: 'Shorebird: Patch',
@@ -50,6 +52,7 @@ const Map<String, String> shorebirdCommandTitles = {
 
 const settingPath = 'shorebird.path';
 const settingDoctorOnSave = 'shorebird.doctorOnSave';
+const settingCheckForUpdates = 'shorebird.checkForUpdates';
 
 const collectionConfig = 'shorebird';
 const collectionDoctor = 'shorebird-doctor';

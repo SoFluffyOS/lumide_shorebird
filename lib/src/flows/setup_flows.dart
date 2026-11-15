@@ -7,6 +7,7 @@ import 'package:lumide_shorebird/src/cli/shorebird_result.dart';
 import 'package:lumide_shorebird/src/constants.dart';
 import 'package:lumide_shorebird/src/flows/click.dart';
 import 'package:lumide_shorebird/src/project/shorebird_project.dart';
+import 'package:lumide_shorebird/src/services/terminal_runner.dart';
 import 'package:lumide_shorebird/src/shorebird_controller.dart';
 
 /// Getting a newcomer from nothing to a first patch: install, sign in, add
@@ -16,6 +17,7 @@ class SetupFlows {
 
   final ShorebirdController _controller;
   LumideDisposable? _installWatch;
+  LumideDisposable? _updateWatch;
 
   LumideContext get _context => _controller.context;
   LumideWindow get _window => _context.window;
@@ -255,6 +257,77 @@ class SetupFlows {
     } catch (_) {}
   }
 
+  /// `shorebird upgrade` in a terminal, where its progress shows.
+  Future<void> update() async {
+    final executable = await _controller.cli.locate();
+    if (executable == null) {
+      await _say('Shorebird is not installed yet. Run Shorebird: Install.');
+      return;
+    }
+    if (_controller.runner.isRunning) {
+      await _say(
+        'Wait for the Shorebird command that runs to end, then update.',
+        type: MessageType.warning,
+      );
+      return;
+    }
+
+    final terminal = await _window.createTerminal(name: 'Update Shorebird');
+    _watchUpdate(terminal);
+    await terminal.sendText(
+      TerminalRunner.commandLine(
+        executable: executable,
+        arguments: ['upgrade'],
+        workingDirectory: io.Directory.systemTemp.path,
+        windows: io.Platform.isWindows,
+      ),
+    );
+    await terminal.show();
+  }
+
+  /// Follows `shorebird upgrade`: it ends with "Updated successfully.",
+  /// "already at the latest version", or a line ending in "failed: …".
+  void _watchUpdate(LumideTerminal terminal) {
+    _updateWatch?.dispose();
+    var tail = '';
+    _updateWatch = terminal.onData((data) {
+      tail = stripAnsi('$tail$data');
+      if (tail.length > 4096) {
+        tail = tail.substring(tail.length - 4096);
+      }
+
+      final updated = tail.contains('Updated successfully') ||
+          tail.contains('already at the latest version');
+      final failure = RegExp(r'(?:Updating|Checking for updates|Fetching '
+              r'current version) failed: ([^\n]+)')
+          .firstMatch(tail);
+      if (!updated && failure == null) {
+        return;
+      }
+
+      _updateWatch?.dispose();
+      _updateWatch = null;
+      if (failure != null) {
+        unawaited(
+          _say(
+            "Shorebird couldn't update: ${failure.group(1)?.trim()}",
+            type: MessageType.error,
+          ).catchError((_) {}),
+        );
+        return;
+      }
+      unawaited(_updated().catchError((_) {}));
+    });
+  }
+
+  Future<void> _updated() async {
+    _controller.updates.available = null;
+    _controller.releases.cliVersion = null;
+    await _controller.cli.locate();
+    await _controller.updateStatus();
+    await _say('Shorebird is up to date.');
+  }
+
   /// `shorebird login`: Shorebird opens the browser; when it can't, its
   /// device code shows in Lumide's sign-in dialog.
   Future<void> logIn() async {
@@ -485,5 +558,8 @@ class SetupFlows {
   Future<void> _say(String message, {MessageType type = MessageType.info}) =>
       _controller.notices.say(message, type: type);
 
-  void dispose() => _installWatch?.dispose();
+  void dispose() {
+    _installWatch?.dispose();
+    _updateWatch?.dispose();
+  }
 }

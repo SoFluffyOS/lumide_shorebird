@@ -80,6 +80,8 @@ With `shorebird_code_push` in your app, type in a Dart file:
 - **Shorebird CLI**: the plugin installs it for you. Rollback needs 1.6.120, rollouts 1.6.139.
 - **git**, to compare with release tags.
 
+A new Shorebird out? The 🐦 menu offers **Update Shorebird**. Don't want the check? Turn off `shorebird.checkForUpdates`.
+
 Works at your workspace's root or in a monorepo. Not using Shorebird in an app? Pick **Not for this app** to hide the 🐦.
 
 ## Commands
@@ -101,6 +103,7 @@ Everything is in the 🐦 menu, or in the Command Palette under **Shorebird:**.
 | **Check for Patches in the App** | Adds `shorebird_code_push` |
 | **Choose Flavor** | The flavor the plugin works on |
 | **Doctor** / **Fix with Doctor** | `shorebird doctor`, and `--fix` |
+| **Update** | `shorebird upgrade` in a terminal |
 | **Init** / **Install** / **Log In** / **Log Out** / **Open Console** | The rest of the setup |
 
 ## Settings
@@ -109,6 +112,7 @@ Everything is in the 🐦 menu, or in the Command Palette under **Shorebird:**.
 |---|---|
 | `shorebird.path` | The `shorebird` executable. Empty: your `PATH`, then `~/.shorebird/bin`. |
 | `shorebird.doctorOnSave` | Run `shorebird doctor` when you save the files it checks. On by default. |
+| `shorebird.checkForUpdates` | Check once a day for a new Shorebird, and offer to update it. On by default. |
 
 ## Development
 
