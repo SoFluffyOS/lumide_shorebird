@@ -2,6 +2,7 @@ import 'package:lumide_shorebird/src/cli/shorebird_cli.dart';
 import 'package:lumide_shorebird/src/cli/shorebird_release.dart';
 import 'package:lumide_shorebird/src/cli/shorebird_result.dart';
 import 'package:lumide_shorebird/src/fingerprint/fingerprint_reader.dart';
+import 'package:lumide_shorebird/src/project/pubspec.dart';
 import 'package:lumide_shorebird/src/project/shorebird_project.dart';
 
 /// A project's releases on Shorebird, kept for a few minutes.
@@ -54,6 +55,39 @@ class ReleasesService {
   /// Forgets [project]'s releases, after a release or patch.
   void forget(ShorebirdProject project) =>
       _cache.removeWhere((key, _) => key.startsWith('${project.root}|'));
+
+  /// The platforms of [platforms] that [releases] already has [version]
+  /// released for.
+  static List<String> takenPlatforms(
+    List<ShorebirdRelease> releases,
+    String version,
+    List<String> platforms,
+  ) {
+    final released =
+        releases.where((release) => release.version == version).firstOrNull;
+    return [
+      for (final platform in platforms)
+        if (released?.activePlatforms.contains(platform) ?? false) platform,
+    ];
+  }
+
+  /// The first version after [version] that [releases] hasn't released
+  /// for any of [platforms], counting up as [Pubspec.nextVersion] does;
+  /// null when [version] can't be counted up.
+  static String? nextFreeVersion(
+    List<ShorebirdRelease> releases,
+    String version,
+    List<String> platforms,
+  ) {
+    var candidate = Pubspec.nextVersion(version);
+    for (var tries = 0; candidate != null && tries < 1000; tries++) {
+      if (takenPlatforms(releases, candidate, platforms).isEmpty) {
+        return candidate;
+      }
+      candidate = Pubspec.nextVersion(candidate);
+    }
+    return null;
+  }
 
   /// Tag names a release [version] is commonly tagged with, best first.
   static List<String> tagCandidates(String version, {String? flavor}) {

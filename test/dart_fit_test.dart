@@ -96,4 +96,32 @@ dependencies:
       'name: app\nversion: 1.0.0+2\n',
     );
   });
+
+  test('the next version skips every version already released', () {
+    ShorebirdRelease android(String version) => ShorebirdRelease(
+          id: version.hashCode,
+          appId: 'app',
+          version: version,
+          platforms: const ['android'],
+          activePlatforms: const {'android'},
+        );
+    final releases = [android('1.0.0+2'), android('1.0.0+1')];
+
+    expect(
+      ReleasesService.takenPlatforms(releases, '1.0.0+1', ['android', 'ios']),
+      ['android'],
+    );
+    expect(
+      ReleasesService.nextFreeVersion(releases, '1.0.0+1', ['android']),
+      '1.0.0+3',
+    );
+    expect(
+      ReleasesService.nextFreeVersion(releases, '1.0.0+1', ['ios']),
+      '1.0.0+2',
+    );
+    expect(
+      ReleasesService.nextFreeVersion(releases, 'not a version', ['android']),
+      isNull,
+    );
+  });
 }

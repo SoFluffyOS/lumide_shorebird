@@ -9,8 +9,8 @@ import 'package:lumide_shorebird/src/constants.dart';
 import 'package:lumide_shorebird/src/fingerprint/fingerprint.dart';
 import 'package:lumide_shorebird/src/flows/pickers.dart';
 import 'package:lumide_shorebird/src/project/build_profile.dart';
-import 'package:lumide_shorebird/src/project/pubspec.dart';
 import 'package:lumide_shorebird/src/project/shorebird_project.dart';
+import 'package:lumide_shorebird/src/services/releases_service.dart';
 import 'package:lumide_shorebird/src/shorebird_controller.dart';
 
 /// Release, Patch and Check Patch.
@@ -453,17 +453,13 @@ class ReleaseFlows {
         refresh: true,
       ),
     );
-    final released =
-        releases?.where((release) => release.version == version).firstOrNull;
-    final taken = [
-      for (final platform in platforms)
-        if (released?.activePlatforms.contains(platform) ?? false) platform,
-    ];
+    final known = releases ?? const <ShorebirdRelease>[];
+    final taken = ReleasesService.takenPlatforms(known, version, platforms);
     if (taken.isEmpty) {
       return version;
     }
 
-    final next = Pubspec.nextVersion(version);
+    final next = ReleasesService.nextFreeVersion(known, version, platforms);
     final source = io.File(project.pubspecPath).readAsStringSync();
     final bumped = switch (next) {
       final next? => project.pubspec.withVersion(source, next),
