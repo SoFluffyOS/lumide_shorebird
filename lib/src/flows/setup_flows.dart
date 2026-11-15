@@ -150,7 +150,10 @@ class SetupFlows {
           await _controller.updateStatus();
         }
       case final String command:
-        await _context.commands.executeCommand(command);
+        await _context.commands.executeCommand(
+          command,
+          {if (position != null) 'position': position},
+        );
     }
   }
 

@@ -225,6 +225,25 @@ Future<void> main(List<String> args) async {
         'First release is next');
   });
 
+  await scenario('Get Started opens where the menu was clicked', () async {
+    const click = {'x': 900, 'y': 700};
+    context.window
+      ..pickPositions.clear()
+      ..onQuickPick = (items, placeholder) => switch (placeholder) {
+            'Shorebird' when context.window.pickPositions.length == 1 =>
+              items.firstWhere((item) => item.label == 'Get Started'),
+            _ => null,
+          };
+    await context.commands.executeCommand(cmdMenu, {'position': click});
+    final positions = context.window.pickPositions;
+    check(positions.length == 2, 'the menu, then Get Started');
+    check(
+      positions.every((position) =>
+          position?['x'] == click['x'] && position?['y'] == click['y']),
+      'both open at the click: $positions',
+    );
+  });
+
   await scenario('Get Started shows steps 1 to 3 done', () async {
     context.window.onQuickPick = (items, placeholder) => null;
     await context.commands.executeCommand(cmdGetStarted);

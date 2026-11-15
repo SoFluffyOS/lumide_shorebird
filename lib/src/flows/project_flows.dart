@@ -465,7 +465,10 @@ class ProjectFlows {
       position: position,
     );
     if (picked?.payload case final String command) {
-      await _controller.context.commands.executeCommand(command);
+      await _controller.context.commands.executeCommand(
+        command,
+        {if (position != null) 'position': position},
+      );
     }
   }
 

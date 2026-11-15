@@ -162,6 +162,9 @@ class FakeWindow implements LumideWindow {
   String? Function(String? prompt, String? value)? onInput;
 
   final shown = <Shown>[];
+
+  /// Where each quick pick was asked to open, in order.
+  final pickPositions = <Map<String, int>?>[];
   final output = StringBuffer();
   final terminals = <String>[];
   final urls = <String>[];
@@ -195,6 +198,7 @@ class FakeWindow implements LumideWindow {
             ].join(' '))
         .join(' | ');
     _show('pick', '${placeholder ?? ''}: $labels');
+    pickPositions.add(position);
     final answer = onQuickPick;
     if (answer == null) {
       throw StateError('Unscripted quick pick: $placeholder');
