@@ -18,12 +18,33 @@ class UpdatesService {
   /// The update found by the last [check], if any.
   ShorebirdUpdate? available;
 
+  /// When `shorebird upgrade` started, until it ends: the checkout is
+  /// changing, so a check leaves it alone.
+  DateTime? updatingSince;
+
+  /// Lumide doesn't say when a terminal closes, so an update whose terminal
+  /// was closed counts as over after this.
+  static const updateTimeout = Duration(minutes: 10);
+
+  bool get isUpdating => switch (updatingSince) {
+        final since? => DateTime.now().difference(since) < updateTimeout,
+        null => false,
+      };
+
+  Future<ShorebirdUpdate?>? _checking;
+
   static const _pubspec = 'packages/shorebird_cli/pubspec.yaml';
 
   /// Checks the install of [executable] for an update. Finds none for an
   /// install that isn't a git checkout on `stable`, such as one on `main`
   /// that someone keeps by hand, or when the network is down.
-  Future<ShorebirdUpdate?> check(String executable) async {
+  Future<ShorebirdUpdate?> check(String executable) =>
+      _checking ??= _check(executable).whenComplete(() => _checking = null);
+
+  Future<ShorebirdUpdate?> _check(String executable) async {
+    if (isUpdating) {
+      return available;
+    }
     final root = installRoot(executable);
     if (root == null) {
       return available = null;
@@ -38,7 +59,18 @@ class UpdatesService {
       return available = null;
     }
 
-    await _git(root, ['fetch', '--quiet', 'origin', 'stable']);
+    // A fetch on a stalled network gives up after 30 s, and never asks for
+    // credentials in a terminal no one sees.
+    await _git(root, [
+      '-c',
+      'http.lowSpeedLimit=1000',
+      '-c',
+      'http.lowSpeedTime=30',
+      'fetch',
+      '--quiet',
+      'origin',
+      'stable',
+    ]);
     final latest = versionIn(
       await _git(root, ['show', '@{upstream}:$_pubspec']),
     );
@@ -81,7 +113,11 @@ class UpdatesService {
 
   Future<String?> _git(String root, List<String> arguments) async {
     try {
-      final result = await _shell.run('git', ['-C', root, ...arguments]);
+      final result = await _shell.run(
+        'git',
+        ['-C', root, ...arguments],
+        environment: const {'GIT_TERMINAL_PROMPT': '0'},
+      );
       if (result.exitCode != 0) {
         return null;
       }

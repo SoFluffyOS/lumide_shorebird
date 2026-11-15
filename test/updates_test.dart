@@ -60,6 +60,19 @@ void main() {
       expect(updates.available?.latest, '1.6.141');
     });
 
+    test('leaves the checkout alone while Shorebird updates it', () async {
+      origin.write('packages/shorebird_cli/pubspec.yaml', 'version: 1.6.141\n');
+      await origin.commit('1.6.141');
+      final updates = UpdatesService(_Shell())..updatingSince = DateTime.now();
+
+      expect(await updates.check(executable), isNull);
+
+      updates.updatingSince = DateTime.now().subtract(
+        UpdatesService.updateTimeout,
+      );
+      expect(await updates.check(executable), isNotNull);
+    });
+
     test('leaves an install off stable alone', () async {
       await ScratchProject.at(p.join(install.root, 'sb'))
           .run(['checkout', '-q', '-b', 'main']);

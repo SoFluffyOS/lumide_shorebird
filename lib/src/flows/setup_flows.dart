@@ -273,6 +273,7 @@ class SetupFlows {
     }
 
     final terminal = await _window.createTerminal(name: 'Update Shorebird');
+    _controller.updates.updatingSince = DateTime.now();
     _watchUpdate(terminal);
     await terminal.sendText(
       TerminalRunner.commandLine(
@@ -307,6 +308,7 @@ class SetupFlows {
 
       _updateWatch?.dispose();
       _updateWatch = null;
+      _controller.updates.updatingSince = null;
       if (failure != null) {
         unawaited(
           _say(

@@ -146,19 +146,12 @@ class PatchFlows {
       flavor,
       placeholder: 'Raise the rollout of',
       staged: false,
+      needs: (feature: 'Rollouts', version: rolloutCliVersion),
       offer: (patch) => patch.isRollingOut,
       noneOffered: (version) => 'No patch of $version is rolling out to part '
           'of its track.',
     );
     if (picked == null) {
-      return;
-    }
-    if (!isAtLeast(_controller.releases.cliVersion, rolloutCliVersion)) {
-      await _say(
-        'Rollouts need Shorebird $rolloutCliVersion or later. Run shorebird '
-        'upgrade.',
-        type: MessageType.warning,
-      );
       return;
     }
     final (:release, :patch) = picked;
@@ -220,18 +213,11 @@ class PatchFlows {
       flavor,
       placeholder: 'Roll back',
       staged: false,
+      needs: (feature: 'Rolling back', version: rollbackCliVersion),
       offer: (_) => true,
       noneOffered: (version) => 'Release $version has no patches yet.',
     );
     if (picked == null) {
-      return;
-    }
-    if (!isAtLeast(_controller.releases.cliVersion, rollbackCliVersion)) {
-      await _say(
-        'Rolling back needs Shorebird $rollbackCliVersion or later. Run '
-        'shorebird upgrade.',
-        type: MessageType.warning,
-      );
       return;
     }
     final (:release, :patch) = picked;
@@ -295,12 +281,14 @@ class PatchFlows {
 
   /// A release and one of the patches it would [offer]: the staged one when
   /// [staged] and it is still there, else picked. Says [noneOffered] when
-  /// the release has patches but none to offer.
+  /// the release has patches but none to offer. Offers to update Shorebird
+  /// instead when it is older than the version a feature [needs].
   Future<PickedPatch?> _pickPatch(
     ShorebirdProject project,
     String? flavor, {
     required String placeholder,
     required bool staged,
+    ({String feature, String version})? needs,
     required bool Function(ShorebirdPatch patch) offer,
     required String Function(String version) noneOffered,
   }) async {
@@ -314,6 +302,16 @@ class PatchFlows {
     );
     if (failure != null) {
       await _sayFailure("Couldn't load the releases.", failure);
+      return null;
+    }
+    if (needs case (:final feature, :final version)
+        when !isAtLeast(_controller.releases.cliVersion, version)) {
+      await _controller.notices.ask(
+        '$feature needs Shorebird $version or later, and you have '
+        '${_controller.releases.cliVersion ?? 'an older one'}. Update '
+        'Shorebird now?',
+        () => _controller.context.commands.executeCommand(cmdUpdate),
+      );
       return null;
     }
     if (releases == null || releases.isEmpty) {
