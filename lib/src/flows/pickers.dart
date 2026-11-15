@@ -203,16 +203,20 @@ class Pickers {
     };
   }
 
-  /// The share of devices a patch rolls out to, 100 by default.
-  Future<int?> rollout() async {
+  /// The rollouts offered, in percent.
+  static const rolloutSteps = [100, 50, 25, 10, 1];
+
+  /// The share of devices a patch rolls out to: one of [rolloutSteps]
+  /// higher than [above].
+  Future<int?> rollout({num above = 0}) async {
     final picked = await _window.showQuickPick(
       [
-        for (final percent in [100, 50, 25, 10, 1])
+        for (final percent in rolloutSteps.where((step) => step > above))
           QuickPickItem(
             label: '$percent%',
             tooltip: switch (percent) {
               100 => 'Every device on the track.',
-              _ => 'Raise it later from the console.',
+              _ => 'Raise it later with Raise Patch Rollout.',
             },
             payload: percent,
           ),

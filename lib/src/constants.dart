@@ -10,6 +10,7 @@ const cmdCheckPatch = 'shorebird.checkPatch';
 const cmdPreview = 'shorebird.preview';
 const cmdSetPatchTrack = 'shorebird.setPatchTrack';
 const cmdPromotePatch = 'shorebird.promotePatch';
+const cmdRaisePatchRollout = 'shorebird.raisePatchRollout';
 const cmdRollBackPatch = 'shorebird.rollBackPatch';
 const cmdCompare = 'shorebird.compareWithRelease';
 const cmdShowChanges = 'shorebird.showChanges';
@@ -34,6 +35,7 @@ const Map<String, String> shorebirdCommandTitles = {
   cmdPreview: 'Shorebird: Preview Release',
   cmdSetPatchTrack: 'Shorebird: Set Patch Track',
   cmdPromotePatch: 'Shorebird: Promote Patch to Stable',
+  cmdRaisePatchRollout: 'Shorebird: Raise Patch Rollout',
   cmdRollBackPatch: 'Shorebird: Roll Back Patch',
   cmdCompare: 'Shorebird: Compare with Release',
   cmdShowChanges: 'Shorebird: Show Changes Since Release',

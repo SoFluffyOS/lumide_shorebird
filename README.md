@@ -58,6 +58,7 @@ It's instant and works offline. The plugin compares your code with your release'
 
 - **Promote** your staged patch to stable in one click.
 - **Set Patch Track** moves a patch to any of your app's tracks, or to a new one.
+- **Raise Patch Rollout** takes a patch from 25% to 50%, then to everyone. No console needed.
 - **Roll Back Patch** sends devices back to the previous patch on their next start. Changed your mind? Roll it forward.
 
 Easy, right?
@@ -93,6 +94,7 @@ Everything is in the 🐦 menu, or in the Command Palette under **Shorebird:**.
 | **Preview Release** | `shorebird preview` in a terminal |
 | **Promote Patch to Stable** | Moves your staged patch to stable |
 | **Set Patch Track** | Moves a patch to another track |
+| **Raise Patch Rollout** | Takes a patch to more of its track |
 | **Roll Back Patch** | Rolls a patch back, or forward |
 | **Compare with Release** | Picks the code a release was built from |
 | **Show Changes Since Release** | Lists what a patch can't ship |

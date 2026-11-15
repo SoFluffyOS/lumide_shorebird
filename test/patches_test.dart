@@ -39,6 +39,48 @@ void main() {
         patches.last.createdAt, DateTime.utc(2026, 11, 15, 6, 21, 41, 51, 471));
   });
 
+  test('only a patch on part of its track can raise its rollout', () {
+    const rollingOut = ShorebirdPatch(
+      number: 1,
+      track: 'stable',
+      rolloutPercentage: 12.5,
+    );
+    expect(rollingOut.isRollingOut, isTrue);
+    expect(rollingOut.rolloutLabel, '12.5%');
+    expect(rollingOut.state, 'stable · 12.5%');
+
+    expect(
+      const ShorebirdPatch(number: 2, track: 'stable').isRollingOut,
+      isFalse,
+    );
+    expect(
+      const ShorebirdPatch(
+        number: 3,
+        track: 'stable',
+        rolloutPercentage: 25,
+        isRolledBack: true,
+      ).isRollingOut,
+      isFalse,
+    );
+    expect(
+      const ShorebirdPatch(number: 4, track: '', rolloutPercentage: 25)
+          .isRollingOut,
+      isFalse,
+    );
+    expect(
+      const ShorebirdPatch(number: 5, track: 'stable', rolloutPercentage: 25.0)
+          .rolloutLabel,
+      '25%',
+    );
+  });
+
+  test('offers only rollouts above the current one', () {
+    expect(
+      Pickers.rolloutSteps.where((step) => step > 25),
+      [100, 50],
+    );
+  });
+
   test('offers tracks as staging, beta, stable, then the rest by name', () {
     expect(
       PatchesService.ordered({'stable', 'qa', 'staging', 'beta', 'internal'}),

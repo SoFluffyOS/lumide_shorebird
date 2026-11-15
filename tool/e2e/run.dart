@@ -784,6 +784,63 @@ Future<void> patchTrackScenarios() async {
     });
   }
 
+  await scenario('raise patch rollout stops at its confirm', () async {
+    final rollingOut = <(String, ShorebirdPatch)>[];
+    for (final candidate in releases ?? const <ShorebirdRelease>[]) {
+      final (patches, _) =
+          await controller.patches.list(project, candidate.version);
+      for (final patch in patches ?? const <ShorebirdPatch>[]) {
+        if (patch.isRollingOut) {
+          rollingOut.add((candidate.version, patch));
+        }
+      }
+    }
+    final confirms = <String>[];
+    context.window
+      ..shown.clear()
+      ..onQuickPick = pick({
+        if (rollingOut.firstOrNull case (final version, final patch)) ...{
+          'Raise the rollout of · $version': 'Patch ${patch.number}',
+          'Raise the rollout of': version,
+        } else
+          'Raise the rollout of': version,
+        'Roll out to': '100%',
+      })
+      ..onConfirm = (message) {
+        confirms.add(message);
+        return false;
+      };
+    await context.commands.executeCommand(cmdRaisePatchRollout);
+
+    if (rollingOut.firstOrNull case (final version, final patch)) {
+      check(
+        confirms.any((message) =>
+            message.contains('Raise Patch ${patch.number} of $version from '
+                '${patch.rolloutLabel} to 100%')),
+        'asks to raise it: $confirms',
+      );
+      final percents = context.window.shown
+          .where((shown) => shown.text.startsWith('Roll out to'))
+          .firstOrNull
+          ?.text;
+      final offered = [
+        for (final label in percents?.split(': ').last.split(' | ') ?? [])
+          num.parse(label.replaceAll('%', '')),
+      ];
+      check(
+        offered.isNotEmpty &&
+            offered.every((percent) => percent > patch.rolloutPercentage),
+        'offers only higher rollouts: $percents',
+      );
+      return;
+    }
+    check(confirms.isEmpty, 'nothing to confirm: $confirms');
+    check(
+      shownContains('No patch of $version is rolling out'),
+      'says no patch is rolling out',
+    );
+  });
+
   await scenario('roll back stops at its confirm', () async {
     final confirms = <String>[];
     context.window

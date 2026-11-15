@@ -469,6 +469,7 @@ class ProjectFlows {
         item('Release…', cmdRelease, 'rocket'),
         separator,
         item('Set Patch Track…', cmdSetPatchTrack, 'route'),
+        item('Raise Patch Rollout…', cmdRaisePatchRollout, 'trending-up'),
         item('Roll Back Patch…', cmdRollBackPatch, 'history'),
         separator,
         item('Show Changes', cmdShowChanges, 'file-diff',

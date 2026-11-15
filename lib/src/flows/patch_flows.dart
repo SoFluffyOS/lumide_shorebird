@@ -10,8 +10,8 @@ import 'package:lumide_shorebird/src/shorebird_controller.dart';
 /// A patch and the release it patches.
 typedef PickedPatch = ({ShorebirdRelease release, ShorebirdPatch patch});
 
-/// Moving a patch to another track, promoting it to stable, and rolling it
-/// back or forward.
+/// Moving a patch to another track, promoting it to stable, raising its
+/// rollout, and rolling it back or forward.
 class PatchFlows {
   PatchFlows(this._controller) : _pickers = Pickers(_controller.context.window);
 
@@ -42,7 +42,9 @@ class PatchFlows {
         null => 'Set the track of',
       },
       staged: target == 'stable',
-      rolledBack: false,
+      offer: (patch) => !patch.isRolledBack,
+      noneOffered: (version) => "Release $version's patches are all rolled "
+          'back.',
     );
     if (picked == null) {
       return;
@@ -130,6 +132,80 @@ class PatchFlows {
     }
   }
 
+  /// Raises the share of its track's devices a patch reaches. A rollout only
+  /// goes up: to stop one, roll the patch back.
+  Future<void> raiseRollout() async {
+    final project = await _controller.pickProject();
+    if (project == null || !await _controller.ensureReady()) {
+      return;
+    }
+    if (!isAtLeast(_controller.releases.cliVersion, rolloutCliVersion)) {
+      await _say(
+        'Rollouts need Shorebird $rolloutCliVersion or later. Run shorebird '
+        'upgrade.',
+        type: MessageType.warning,
+      );
+      return;
+    }
+    final flavor = _controller.flavorOf(project);
+
+    final picked = await _pickPatch(
+      project,
+      flavor,
+      placeholder: 'Raise the rollout of',
+      staged: false,
+      offer: (patch) => patch.isRollingOut,
+      noneOffered: (version) => 'No patch of $version is rolling out to part '
+          'of its track.',
+    );
+    if (picked == null) {
+      return;
+    }
+    final (:release, :patch) = picked;
+    final name = 'Patch ${patch.number} of ${release.version}';
+
+    final percent = await _pickers.rollout(above: patch.rolloutPercentage);
+    if (percent == null) {
+      return;
+    }
+    final reach = switch (percent) {
+      100 => 'every device on ${patch.track}',
+      _ => '$percent% of the devices on ${patch.track}',
+    };
+    final confirmed = await _window.showConfirmDialog(
+      'Raise $name from ${patch.rolloutLabel} to $percent%?\n\n'
+      'At their next start, $reach get it. A rollout only goes up: to stop '
+      'it, roll the patch back.',
+      title: pluginName,
+    );
+    if (!confirmed) {
+      return;
+    }
+
+    final result = await _controller.runner.run(
+      project,
+      title: 'Shorebird: Rolling out Patch ${patch.number} to $percent%',
+      arguments: [
+        'patches',
+        'rollout',
+        '--release-version',
+        release.version,
+        '--patch-number',
+        '${patch.number}',
+        '--percentage',
+        '$percent',
+        if (flavor != null) ...['--flavor', flavor],
+      ],
+      build: false,
+    );
+    switch (result) {
+      case ShorebirdSuccess():
+        await _say('$name reaches $reach.');
+      case final ShorebirdFailure failure:
+        await _sayFailure("Couldn't raise the rollout of $name.", failure);
+    }
+  }
+
   /// Rolls a patch back, so devices go back to the patch before it, or rolls
   /// a rolled-back one forward again.
   Future<void> rollBack() async {
@@ -144,7 +220,8 @@ class PatchFlows {
       flavor,
       placeholder: 'Roll back',
       staged: false,
-      rolledBack: true,
+      offer: (_) => true,
+      noneOffered: (version) => 'Release $version has no patches yet.',
     );
     if (picked == null) {
       return;
@@ -216,15 +293,16 @@ class PatchFlows {
     }
   }
 
-  /// A release and one of its patches: the staged one when [staged] and it
-  /// is still there, else picked. Leaves rolled-back patches out unless
-  /// [rolledBack].
+  /// A release and one of the patches it would [offer]: the staged one when
+  /// [staged] and it is still there, else picked. Says [noneOffered] when
+  /// the release has patches but none to offer.
   Future<PickedPatch?> _pickPatch(
     ShorebirdProject project,
     String? flavor, {
     required String placeholder,
     required bool staged,
-    required bool rolledBack,
+    required bool Function(ShorebirdPatch patch) offer,
+    required String Function(String version) noneOffered,
   }) async {
     final (releases, failure) = await _window.withProgress(
       title: 'Shorebird: Loading releases',
@@ -272,12 +350,12 @@ class PatchFlows {
     }
     final offered = [
       for (final patch in patches ?? const <ShorebirdPatch>[])
-        if (rolledBack || !patch.isRolledBack) patch,
+        if (offer(patch)) patch,
     ];
     if (offered.isEmpty) {
       await _say(switch (patches?.isEmpty ?? true) {
         true => 'Release ${release.version} has no patches yet.',
-        false => "Release ${release.version}'s patches are all rolled back.",
+        false => noneOffered(release.version),
       });
       return null;
     }

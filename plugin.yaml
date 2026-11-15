@@ -97,6 +97,9 @@ contributes:
     - id: shorebird.promotePatch
       title: 'Shorebird: Promote Patch to Stable'
       category: 'Shorebird'
+    - id: shorebird.raisePatchRollout
+      title: 'Shorebird: Raise Patch Rollout'
+      category: 'Shorebird'
     - id: shorebird.rollBackPatch
       title: 'Shorebird: Roll Back Patch'
       category: 'Shorebird'

@@ -48,6 +48,7 @@ class ShorebirdPlugin extends LumidePlugin {
       cmdPreview: ([_]) => projects.preview(),
       cmdSetPatchTrack: ([_]) => patches.setTrack(),
       cmdPromotePatch: ([_]) => patches.promote(),
+      cmdRaisePatchRollout: ([_]) => patches.raiseRollout(),
       cmdRollBackPatch: ([_]) => patches.rollBack(),
       cmdCompare: ([_]) => projects.compareWithRelease(),
       cmdShowChanges: ([_]) => projects.showChanges(),

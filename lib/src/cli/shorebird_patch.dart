@@ -48,10 +48,22 @@ class ShorebirdPatch {
     return patches;
   }
 
+  /// Whether it reaches only part of its track's devices, so its rollout
+  /// can go up.
+  bool get isRollingOut =>
+      !isRolledBack && track.isNotEmpty && rolloutPercentage < 100;
+
+  /// Its rollout, such as `25%` or `12.5%`.
+  String get rolloutLabel => switch (rolloutPercentage) {
+        final percent when percent == percent.roundToDouble() =>
+          '${percent.round()}%',
+        final percent => '$percent%',
+      };
+
   /// Where it stands, such as `staging`, `stable · 25%` or `rolled back`.
   String get state => switch ((isRolledBack, rolloutPercentage < 100)) {
         (true, _) => 'rolled back',
-        (false, true) => '$track · ${rolloutPercentage.toStringAsFixed(0)}%',
+        (false, true) => '$track · $rolloutLabel',
         (false, false) => track,
       };
 }
