@@ -139,14 +139,6 @@ class PatchFlows {
     if (project == null || !await _controller.ensureReady()) {
       return;
     }
-    if (!isAtLeast(_controller.releases.cliVersion, rolloutCliVersion)) {
-      await _say(
-        'Rollouts need Shorebird $rolloutCliVersion or later. Run shorebird '
-        'upgrade.',
-        type: MessageType.warning,
-      );
-      return;
-    }
     final flavor = _controller.flavorOf(project);
 
     final picked = await _pickPatch(
@@ -159,6 +151,14 @@ class PatchFlows {
           'of its track.',
     );
     if (picked == null) {
+      return;
+    }
+    if (!isAtLeast(_controller.releases.cliVersion, rolloutCliVersion)) {
+      await _say(
+        'Rollouts need Shorebird $rolloutCliVersion or later. Run shorebird '
+        'upgrade.',
+        type: MessageType.warning,
+      );
       return;
     }
     final (:release, :patch) = picked;
