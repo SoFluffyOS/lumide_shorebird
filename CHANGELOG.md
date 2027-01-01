@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.0
+
+- Assets ship in patches on Android and iOS, for releases made with Flutter 3.50.2 or later and Shorebird 1.6.156 or later. The status bar says how many ship and how many stay out, and an asset that stays out has a note on its file that says why: an older release, a new font, or `assets › ignore`.
+- After a patch that shipped assets, they still count as changed since the release.
+- `shorebird.yaml`: `assets`, `crash_reporting` and `flutter_version` are no longer marked as unknown keys, and mistakes in `assets` and `crash_reporting` show in Problems.
+- Since Shorebird 1.6.156, an iOS or macOS patch can go out even when native code changed. Such a patch no longer turns `Needs release` into `Patchable`, and the plugin says so before you publish.
+- Check Patch lists the native files an iOS or macOS patch would leave out, with Shorebird 1.6.159 or later. When nothing native changed in the build, `Needs release` goes back to `Patchable`.
+
 ## 1.0.0
 
 > Requires Lumide 0.25.0 or later.

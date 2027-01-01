@@ -1,6 +1,6 @@
 name: lumide_shorebird
 description: "Shorebird code push for Lumide: see whether your change can ship as a patch, then release, patch and preview from the editor."
-version: 1.0.0
+version: 1.1.0
 homepage: https://lumide.dev
 repository: https://github.com/SoFluffyOS/lumide_shorebird
 
