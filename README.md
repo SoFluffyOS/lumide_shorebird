@@ -7,14 +7,14 @@
 > **TL;DR**
 > 1. Open your Flutter app and click the 🐦 in the status bar.
 > 2. Follow **Get Started**: install, sign in, add Shorebird to your app.
-> 3. Release once, then ship your Dart changes as patches.
+> 3. Release once, then ship your Dart and asset changes as patches.
 > 4. Watch the status bar: `Patchable` or `Needs release`.
 
-A patch can only change Dart code. Touch native code, a plugin or an asset, and you need a new store release.
+A patch reaches your users without a store review. But touch native code, and you need a new release.
 
 The annoying part? You usually find out AFTER a long build.
 
-This plugin tells you **while you code**. Then you release, patch, preview, promote and roll back without leaving the editor.
+This plugin tells you **while you code**. Then you release, patch, preview and roll back without leaving the editor.
 
 ## 👋 Get Started
 
@@ -26,46 +26,54 @@ Click the 🐦, or run **Shorebird: Get Started**. Five steps, all in Lumide:
 4. Make your first release and ship it to the stores.
 5. Change some Dart code and ship your first patch.
 
-Starting from scratch? **New Project › Flutter › App with Shorebird** sets everything up in one go. The app shows the patch it runs, with a **Check for update** button, so you can watch code push work.
+Starting from scratch? **New Project › Flutter › App with Shorebird** sets everything up in one go. The app shows the patch it runs, so you can watch code push work.
 
-A few things trip everyone up, so the plugin tells you when they matter:
-- Runs from Lumide are debug builds. They never get patches.
-- The app downloads a patch in the background. Keep it open until the download ends, then close it and open it again.
+Three things trip everyone up:
+- Debug builds never get patches, and runs from Lumide are debug builds.
 - The iOS Simulator never gets patches. Use a real device.
+- A patch downloads in the background. Keep the app open until it's done, then close it and open it again.
 
 ## 🐦 Patchable or not
 
-The status bar says `Patchable` or `Needs release`. Hover to see what changed.
+| You changed | Does a patch ship it? |
+|---|---|
+| Dart code | Yes |
+| An image or another asset | Yes, on Android and iOS |
+| A new font | No |
+| Native code, or a plugin that has some | No |
 
-Each changed native file, native plugin and asset gets a note right on the file.
+Hover the status bar to see what changed. Every file a patch can't ship gets a note that says why.
 
-It's instant and works offline. The plugin compares your code with your release's fingerprint, which it gets from:
+It's instant and works offline. The plugin compares your code with your last release, which it knows from:
 - a release you made in Lumide,
 - a git tag such as `v1.2.0+5` (handy for CI releases),
 - or any commit you pick with **Shorebird: Compare with Release**.
 
+Only touched a comment in a native file? Run **Shorebird: Check Patch**. If the build is the same, you're `Patchable` again.
+
 ## 🚀 Release and patch
 
-- **Same build, every time.** Pick a run configuration, and its flavor, entry point and dart-defines go to the release. Patches reuse them.
+- **Same build, every time.** Your run configuration's flavor, entry point and dart-defines go to the release. Patches reuse them.
 - **Your Flutter**, not Shorebird's latest.
+- **Caught before the build:** a version that's already released, or a Dart constraint Shorebird's Flutter can't meet. One click fixes both.
 - **Patch to any track**, with a rollout percentage.
 - **Blocked patch?** See why, and patch anyway without the blocked changes.
-- **Check Patch** does a dry run first.
-- **Caught before the build:** a Dart constraint Shorebird's Flutter can't meet, or a version that's already released. One click fixes both.
-- **Preview** a release with a track's patch on your device.
+- **Preview** a release with its patch on your device.
+
+Changed native code on iOS or macOS? Run **Check Patch** first. Shorebird can publish that patch anyway, WITHOUT your native changes. Check Patch lists what would be left out.
 
 ## 🚦 Promote and roll back
 
 - **Promote** your staged patch to stable in one click.
-- **Set Patch Track** moves a patch to any of your app's tracks, or to a new one.
-- **Raise Patch Rollout** takes a patch from 25% to 50%, then to everyone. No console needed.
-- **Roll Back Patch** sends devices back to the previous patch on their next start. Changed your mind? Roll it forward.
+- **Raise the rollout** from 25% to 50%, then to everyone.
+- **Move a patch** to any of your app's tracks, or to a new one.
+- **Roll back**, and devices return to the previous patch on their next start. Changed your mind? Roll it forward.
 
 Easy, right?
 
-## 🩺 Setup problems in Problems
+## 🩺 Setup problems, where they are
 
-Problems in `shorebird.yaml`, `pubspec.yaml` and `shorebird doctor` show up in Problems, on the file and line they're about. Doctor runs again when you save those files.
+Mistakes in `shorebird.yaml` and `pubspec.yaml`, and what `shorebird doctor` finds, show up in Problems on the line they're about.
 
 ## 💎 Snippets
 
@@ -77,12 +85,19 @@ With `shorebird_code_push` in your app, type in a Dart file:
 ## 📦 Requirements
 
 - **Lumide 0.25.0** or later.
-- **Shorebird CLI**: the plugin installs it for you. Rollback needs 1.6.120, rollouts 1.6.139.
 - **git**, to compare with release tags.
+- **Shorebird CLI.** The plugin installs it for you, and the 🐦 menu offers the update when a new one is out.
 
-A new Shorebird out? The 🐦 menu offers **Update Shorebird**. Don't want the check? Turn off `shorebird.checkForUpdates`.
+Already have Shorebird? Some features need at least:
 
-Works at your workspace's root or in a monorepo. Not using Shorebird in an app? Pick **Not for this app** to hide the 🐦.
+| Feature | Needs |
+|---|---|
+| Roll back | Shorebird 1.6.120 |
+| Rollouts | Shorebird 1.6.139 |
+| Assets in patches | Shorebird 1.6.156, and a release made with Flutter 3.50.2 |
+| **Check Patch** on iOS and macOS native code | Shorebird 1.6.159 |
+
+Monorepos work too. Not using Shorebird in an app? Pick **Not for this app** to hide the 🐦.
 
 ## Commands
 
@@ -99,7 +114,7 @@ Everything is in the 🐦 menu, or in the Command Palette under **Shorebird:**.
 | **Raise Patch Rollout** | Takes a patch to more of its track |
 | **Roll Back Patch** | Rolls a patch back, or forward |
 | **Compare with Release** | Picks the code a release was built from |
-| **Show Changes Since Release** | Lists what a patch can't ship |
+| **Show Changes Since Release** | Lists what changed, and what a patch can't ship |
 | **Check for Patches in the App** | Adds `shorebird_code_push` |
 | **Choose Flavor** | The flavor the plugin works on |
 | **Doctor** / **Fix with Doctor** | `shorebird doctor`, and `--fix` |
