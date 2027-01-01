@@ -108,7 +108,7 @@ enum ChangeKind {
   asset;
 
   /// Whether a patch can't ship it, so it needs a new release. An asset
-  /// change only stays out of the patch.
+  /// ships with the patch or stays out of it, but never stops it.
   bool get needsRelease => this != asset;
 }
 

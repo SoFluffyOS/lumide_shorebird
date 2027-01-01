@@ -280,7 +280,8 @@ class ProjectFlows {
               ChangeKind.native => "A patch can't ship native code.",
               ChangeKind.plugin =>
                 "A patch can't ship a plugin with native code.",
-              ChangeKind.asset => 'A patch leaves asset changes out.',
+              ChangeKind.asset =>
+                patchability.leftOutNote(change) ?? 'A patch ships it.',
             },
             icon: switch (change.kind) {
               ChangeKind.asset => 'file-diff',

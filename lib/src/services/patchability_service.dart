@@ -5,30 +5,110 @@ import 'dart:io' as io;
 import 'package:lumide_api/lumide_api.dart';
 import 'package:lumide_shorebird/src/baselines/baseline.dart';
 import 'package:lumide_shorebird/src/baselines/baseline_store.dart';
+import 'package:lumide_shorebird/src/cli/shorebird_release.dart';
 import 'package:lumide_shorebird/src/constants.dart';
 import 'package:lumide_shorebird/src/fingerprint/fingerprint.dart';
 import 'package:lumide_shorebird/src/fingerprint/fingerprint_reader.dart';
 import 'package:lumide_shorebird/src/project/build_profile.dart';
+import 'package:lumide_shorebird/src/project/pubspec.dart';
 import 'package:lumide_shorebird/src/project/shorebird_project.dart';
+import 'package:lumide_shorebird/src/project/shorebird_yaml.dart';
 import 'package:path/path.dart' as p;
 
 /// Whether a project's code can still ship as a patch to its release.
 class Patchability {
-  const Patchability({this.baseline, this.changes = const []});
+  const Patchability({
+    this.baseline,
+    this.release,
+    this.changes = const [],
+    this.pubspec = const Pubspec(),
+    this.yaml = const ShorebirdYaml(),
+  });
 
   /// The release the code is compared with; null until one is picked.
   final Baseline? baseline;
+
+  /// What Shorebird says about that release; null until it listed it.
+  final ShorebirdRelease? release;
   final List<FingerprintChange> changes;
+  final Pubspec pubspec;
+  final ShorebirdYaml yaml;
 
   /// Changes a patch can't ship: native files and plugins.
   List<FingerprintChange> get releaseChanges =>
       changes.where((change) => change.kind.needsRelease).toList();
 
-  /// Asset changes, which a patch leaves out.
   List<FingerprintChange> get assetChanges =>
-      changes.where((change) => !change.kind.needsRelease).toList();
+      changes.where((change) => change.kind == ChangeKind.asset).toList();
 
   bool get needsRelease => releaseChanges.isNotEmpty;
+
+  /// Whether a patch ships asset [change], on [assetPlatforms].
+  bool ships(FingerprintChange change) =>
+      assetPlatforms.isNotEmpty && _alwaysLeftOut(change) == null;
+
+  /// The release's platforms whose patches carry assets.
+  List<String> get assetPlatforms => [
+        for (final platform in release?.platforms ?? const <String>[])
+          if (release?.carriesAssets(platform) ?? false) platform,
+      ];
+
+  /// " on Android, not on macOS", when a patch ships assets to only some of
+  /// the release's platforms.
+  String get assetScope {
+    final others = [
+      for (final platform in release?.platforms ?? const <String>[])
+        if (!assetPlatforms.contains(platform)) platform,
+    ];
+    if (others.isEmpty) {
+      return '';
+    }
+    String names(List<String> platforms) =>
+        platforms.map(platformName).join(' and ');
+    return ' on ${names(assetPlatforms)}, not on ${names(others)}';
+  }
+
+  /// Why a patch leaves asset [change] out, on some platform at least; null
+  /// when it ships everywhere.
+  String? leftOutNote(FingerprintChange change) {
+    if (_alwaysLeftOut(change) case final reason?) {
+      return reason;
+    }
+    final release = this.release;
+    if (release == null) {
+      return 'Shorebird: Check Patch says whether a patch ships it.';
+    }
+    if (assetPlatforms.isNotEmpty) {
+      return switch (assetScope) {
+        '' => null,
+        final scope => 'A patch ships it$scope.',
+      };
+    }
+
+    const kept = 'A patch leaves it out, and the app keeps the released file.';
+    return switch (release.supportsAssets) {
+      null => '$kept Shorebird $assetsCliVersion or later can ship assets: '
+          'run Shorebird: Update.',
+      false => '$kept Releases made with Flutter $assetsFlutterVersion or '
+          'later take assets in patches, on Android and iOS.',
+      true => '$kept Patches carry assets on Android and iOS only.',
+    };
+  }
+
+  /// Why no patch ships asset [change], whatever the release.
+  String? _alwaysLeftOut(FingerprintChange change) {
+    if (change.type == ChangeType.removed) {
+      return 'The app keeps the released file until the next release.';
+    }
+    if (yaml.ignoresAsset(change.name)) {
+      return 'assets › ignore in shorebird.yaml keeps it out of patches.';
+    }
+    if (change.type == ChangeType.added &&
+        pubspec.fonts.contains(change.name)) {
+      return "A patch can't add a font: release a new version for it.";
+    }
+    return null;
+  }
 }
 
 /// Compares each project with its release baseline as files change, and
@@ -146,7 +226,14 @@ class PatchabilityService {
       project,
       Patchability(
         baseline: baseline,
+        release: _store.release(
+          project.root,
+          baseline.appId,
+          baseline.version,
+        ),
         changes: current.changesSince(baseline.fingerprint),
+        pubspec: project.pubspec,
+        yaml: project.yaml,
       ),
     );
   }
@@ -216,11 +303,13 @@ class PatchabilityService {
     return baseline;
   }
 
-  /// After Shorebird patched release [version] for [platforms] without
-  /// leaving anything out, takes those platforms' native files and the
-  /// assets as they are now as the release's: Shorebird compared the builds,
-  /// so their differences don't change them. Plugin versions are taken only
-  /// when every platform of the release was patched ([everyPlatform]).
+  /// After a patch of release [version], or a check of one, that left
+  /// nothing out, takes the native files of [platforms], whose builds
+  /// Shorebird found the same as the release's, as they are now as the
+  /// release's: their differences don't change the build. Assets too, unless
+  /// the release takes them in patches: then a patch ships them, and they
+  /// still differ from the release's. Plugin versions are taken only when
+  /// [platforms] are all of the release's ([everyPlatform]).
   /// Does nothing without a baseline for [version].
   Future<void> adoptFiles(
     ShorebirdProject project, {
@@ -240,6 +329,8 @@ class PatchabilityService {
       current,
       platforms: platforms,
       everyPlatform: everyPlatform,
+      assets:
+          _store.release(project.root, appId, version)?.supportsAssets != true,
     );
     await _store.save(
       project.root,
@@ -259,12 +350,14 @@ class PatchabilityService {
   }
 
   /// [baseline] with [current]'s entries for the native folders of
-  /// [platforms], the assets, and when [everyPlatform], the packages.
+  /// [platforms], when [assets], the assets, and when [everyPlatform], the
+  /// packages.
   static Fingerprint adoptedEntries(
     Fingerprint baseline,
     Fingerprint current, {
     required List<String> platforms,
     required bool everyPlatform,
+    required bool assets,
   }) {
     final folders = {
       for (final platform in platforms)
@@ -276,7 +369,7 @@ class PatchabilityService {
     };
     bool adopts(String key) {
       if (key.startsWith(Fingerprint.assetPrefix)) {
-        return true;
+        return assets;
       }
       if (key.startsWith(Fingerprint.packagePrefix)) {
         return everyPlatform;
@@ -372,7 +465,8 @@ class PatchabilityService {
     }
   }
 
-  /// A warning on each file and plugin a patch can't ship, by file URI.
+  /// A warning on each file and plugin a patch can't ship, and a note on
+  /// each asset it leaves out, by file URI.
   static Map<String, List<LumideDiagnostic>> diagnosticsFor(
     ShorebirdProject project,
     Patchability patchability,
@@ -414,13 +508,14 @@ class PatchabilityService {
             LumideDiagnosticSeverity.warning,
           );
         case ChangeKind.asset when change.type != ChangeType.removed:
-          add(
-            p.join(project.root, change.name),
-            0,
-            '$happened since $release. A patch leaves asset changes out: '
-            'the app keeps the released file until the next release.',
-            LumideDiagnosticSeverity.information,
-          );
+          if (patchability.leftOutNote(change) case final note?) {
+            add(
+              p.join(project.root, change.name),
+              0,
+              '$happened since $release. $note',
+              LumideDiagnosticSeverity.information,
+            );
+          }
         case ChangeKind.plugin:
           final what = switch (change.type) {
             ChangeType.added => 'was added',

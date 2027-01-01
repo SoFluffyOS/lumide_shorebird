@@ -11,6 +11,7 @@ class ShorebirdYaml {
     this.flavors = const {},
     this.baseUrl,
     this.autoUpdate,
+    this.ignoredAssets = const [],
     this.problems = const [],
   });
 
@@ -21,6 +22,9 @@ class ShorebirdYaml {
   final Map<String, String> flavors;
   final String? baseUrl;
   final bool? autoUpdate;
+
+  /// `assets › ignore`: the globs of assets to keep out of patches.
+  final List<String> ignoredAssets;
   final List<LumideDiagnostic> problems;
 
   /// The app ID for [flavor]: its own, else [appId], as Shorebird picks it.
@@ -29,12 +33,26 @@ class ShorebirdYaml {
         _ => appId,
       };
 
+  /// Whether `assets › ignore` keeps [asset] out of patches.
+  bool ignoresAsset(String asset) =>
+      ignoredAssets.any((glob) => _globPattern(glob).hasMatch(asset));
+
   static const knownKeys = {
     'app_id',
     'flavors',
     'base_url',
     'auto_update',
     'patch_verification',
+    'crash_reporting',
+    'flutter_version',
+    'assets',
+  };
+
+  /// The keys under `assets`.
+  static const knownAssetKeys = {
+    'ignore',
+    'warn_size_bytes',
+    'max_size_bytes',
   };
 
   static const _patchVerifications = {'strict', 'install_only'};
@@ -67,20 +85,7 @@ class ShorebirdYaml {
       );
     }
 
-    final problems = <LumideDiagnostic>[];
-    for (final key in root.nodes.keys.whereType<YamlScalar>()) {
-      final name = '${key.value}';
-      if (knownKeys.contains(name)) {
-        continue;
-      }
-      final hint = switch (closestKey(name)) {
-        final match? => ' Did you mean $match?',
-        _ => '',
-      };
-      problems.add(
-        _problem("Shorebird doesn't know the key $name.$hint", key.span),
-      );
-    }
+    final problems = _unknownKeys(root, knownKeys);
 
     final appIdNode = root.nodes['app_id'];
     final appId = switch (appIdNode?.value) {
@@ -154,7 +159,18 @@ class ShorebirdYaml {
       );
     }
 
+    final crashReportingNode = root.nodes['crash_reporting'];
+    if (crashReportingNode != null && crashReportingNode.value is! bool) {
+      problems.add(
+        _problem(
+          'crash_reporting must be true or false.',
+          crashReportingNode.span,
+        ),
+      );
+    }
+
     return ShorebirdYaml(
+      ignoredAssets: _parseAssets(root.nodes['assets'], problems),
       appId: appId,
       flavors: flavors,
       baseUrl: switch (baseUrl) {
@@ -169,18 +185,97 @@ class ShorebirdYaml {
     );
   }
 
-  /// The known key [name] was likely meant to be: the same letters without
+  /// The globs under `assets › ignore` in [node], adding to [problems]
+  /// anything Shorebird would reject.
+  static List<String> _parseAssets(
+    YamlNode? node,
+    List<LumideDiagnostic> problems,
+  ) {
+    if (node == null || node.value == null) {
+      return const [];
+    }
+    if (node is! YamlMap) {
+      problems.add(
+        _problem('assets takes ${knownAssetKeys.join(', ')}.', node.span),
+      );
+      return const [];
+    }
+
+    problems.addAll(_unknownKeys(node, knownAssetKeys));
+    for (final key in ['warn_size_bytes', 'max_size_bytes']) {
+      if (node.nodes[key] case final size? when size.value is! int) {
+        problems.add(
+          _problem(
+              '$key must be a number of bytes, such as 5242880.', size.span),
+        );
+      }
+    }
+    switch (node.nodes['ignore']) {
+      case null:
+        return const [];
+      case final YamlList globs
+          when globs.nodes.every((glob) => glob.value is String):
+        return [for (final glob in globs.nodes) glob.value as String];
+      case final ignore:
+        problems.add(
+          _problem(
+              'ignore must be a list of globs, such as "*.mp4".', ignore.span),
+        );
+        return const [];
+    }
+  }
+
+  static List<LumideDiagnostic> _unknownKeys(YamlMap map, Set<String> known) =>
+      [
+        for (final key in map.nodes.keys.whereType<YamlScalar>())
+          if ('${key.value}' case final name when !known.contains(name))
+            _problem(
+              "Shorebird doesn't know the key $name."
+              '${switch (closestKey(name, known: known)) {
+                final match? => ' Did you mean $match?',
+                null => '',
+              }}',
+              key.span,
+            ),
+      ];
+
+  /// [glob] as Shorebird matches it: `*` and `?` stay in a folder, `**`
+  /// crosses folders, and a glob without a `/` matches in any folder.
+  static RegExp _globPattern(String glob) {
+    final trimmed = glob.trim();
+    if (trimmed.isEmpty) {
+      return RegExp(r'^(?!)$');
+    }
+    final body = trimmed.splitMapJoin(
+      RegExp(r'\*\*/|/\*\*$|\*\*|\*|\?'),
+      onMatch: (match) => switch (match[0]) {
+        '**/' => '(?:.*/)?',
+        '/**' => '/.*',
+        '**' => '.*',
+        '*' => '[^/]*',
+        _ => '[^/]',
+      },
+      onNonMatch: RegExp.escape,
+    );
+    final anywhere = switch (trimmed.contains('/')) {
+      true => '',
+      false => '(?:.*/)?',
+    };
+    return RegExp('^$anywhere$body\$');
+  }
+
+  /// The [known] key [name] was likely meant to be: the same letters without
   /// `_` and `-`, or one or two typos away.
-  static String? closestKey(String name) {
+  static String? closestKey(String name, {Set<String> known = knownKeys}) {
     String bare(String key) =>
         key.toLowerCase().replaceAll('_', '').replaceAll('-', '');
 
-    for (final key in knownKeys) {
+    for (final key in known) {
       if (bare(key) == bare(name)) {
         return key;
       }
     }
-    for (final key in knownKeys) {
+    for (final key in known) {
       if (_distance(bare(key), bare(name)) <= 2) {
         return key;
       }

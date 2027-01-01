@@ -112,6 +112,10 @@ class ReleaseFlows {
       case ShorebirdSuccess(:final data):
         final released = ShorebirdRelease.listFrom(data).firstOrNull;
         final releasedVersion = released?.version ?? version;
+        await _controller.keepReleases(
+          project,
+          [if (released != null) released],
+        );
         final appId = project.yaml.appIdFor(profile.flavor);
         if (appId == null) {
           break;

@@ -80,13 +80,40 @@ class StatusSnapshot {
         lines.add('  and ${releaseChanges.length - 5} more');
       }
     }
-    final assets = patchability.assetChanges;
-    if (assets.isNotEmpty) {
-      lines.add(
-        '${_count(assets.length, 'asset change')} stay out of a patch.',
-      );
-    }
+    lines.addAll(_assetLines);
     return lines.join('\n');
+  }
+
+  /// How many asset changes a patch ships, and how many it leaves out.
+  List<String> get _assetLines {
+    final changes = patchability.assetChanges;
+    if (changes.isEmpty) {
+      return const [];
+    }
+    if (patchability.release == null) {
+      return [
+        '${_count(changes.length, 'asset change')}: Check Patch says whether '
+            'a patch ships ${switch (changes.length) {
+          1 => 'it',
+          _ => 'them',
+        }}.',
+      ];
+    }
+
+    final shipped = changes.where(patchability.ships).length;
+    final leftOut = changes.length - shipped;
+    return [
+      if (shipped > 0)
+        '${_count(shipped, 'asset change')} ${switch (shipped) {
+          1 => 'ships',
+          _ => 'ship',
+        }} with a patch${patchability.assetScope}.',
+      if (leftOut > 0)
+        '${_count(leftOut, 'asset change')} ${switch (leftOut) {
+          1 => 'stays',
+          _ => 'stay',
+        }} out of a patch.',
+    ];
   }
 
   static String _count(int count, String noun) => switch (count) {

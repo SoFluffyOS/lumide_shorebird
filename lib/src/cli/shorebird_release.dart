@@ -9,6 +9,7 @@ class ShorebirdRelease {
     this.flutterRevision,
     this.createdAt,
     this.activePlatforms = const {},
+    this.supportsAssets,
   });
 
   final int id;
@@ -23,6 +24,17 @@ class ShorebirdRelease {
   final String? flutterVersion;
   final String? flutterRevision;
   final DateTime? createdAt;
+
+  /// Whether its patches carry assets. Null when Shorebird is too old to
+  /// say, and to ship them.
+  final bool? supportsAssets;
+
+  /// The platforms Shorebird ships assets to in a patch.
+  static const assetPlatforms = {'android', 'ios'};
+
+  /// Whether a patch of it ships asset changes to [platform].
+  bool carriesAssets(String platform) =>
+      (supportsAssets ?? false) && assetPlatforms.contains(platform);
 
   static ShorebirdRelease? fromJson(Object? json) {
     if (json
@@ -54,10 +66,29 @@ class ShorebirdRelease {
           final String at => DateTime.tryParse(at),
           _ => null,
         },
+        supportsAssets: map['supports_assets'] as bool?,
       );
     }
     return null;
   }
+
+  /// The shape [fromJson] reads.
+  Map<String, Object?> toJson() => {
+        'id': id,
+        'app_id': appId,
+        'version': version,
+        'platforms': {
+          for (final platform in platforms) platform: const <String, Object?>{},
+        },
+        'platform_statuses': {
+          for (final platform in activePlatforms) platform: 'active',
+        },
+        if (flutterVersion != null) 'flutter_version': flutterVersion,
+        if (flutterRevision != null) 'flutter_revision': flutterRevision,
+        if (createdAt case final at?)
+          'created_at': at.toUtc().toIso8601String(),
+        if (supportsAssets != null) 'supports_assets': supportsAssets,
+      };
 
   /// The releases in a `releases list` answer, newest first.
   static List<ShorebirdRelease> listFrom(Map<String, dynamic> data) {

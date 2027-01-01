@@ -166,8 +166,11 @@ class SetupFlows {
           'A release is a build of your app made with Shorebird. You ship it '
               'to the stores like any build.',
           'A patch updates the Dart code of a release, without a store '
-              "review. It can't change native code, plugins' native code or "
-              'assets: those need a new release.',
+              "review. It can't change native code or plugins' native code: "
+              'those need a new release.',
+          'On Android and iOS a patch ships changed assets too, when the '
+              'release was made with Flutter $assetsFlutterVersion or later. '
+              'A new font still needs a new release.',
           'The app downloads a patch in the background when it starts, and '
               'runs it from the next start: keep the app open until the '
               'download ends, then close it fully and open it again. Debug '
@@ -323,10 +326,7 @@ class SetupFlows {
   }
 
   Future<void> _updated() async {
-    _controller.updates.available = null;
-    _controller.releases.cliVersion = null;
-    await _controller.cli.locate();
-    await _controller.updateStatus();
+    await _controller.shorebirdUpdated();
     await _say('Shorebird is up to date.');
   }
 

@@ -114,8 +114,8 @@ void main() {
   });
 
   test(
-      'a clean patch adopts only its platforms, assets and, for all, '
-      'packages', () {
+      'a clean patch adopts only its platforms, assets it did not ship and, '
+      'for all, packages', () {
     const baseline = Fingerprint({
       'native:android/a.kt': '1',
       'native:ios/b.swift': '1',
@@ -134,18 +134,20 @@ void main() {
       current,
       platforms: ['android'],
       everyPlatform: false,
+      assets: false,
     );
     final everything = PatchabilityService.adoptedEntries(
       baseline,
       current,
       platforms: ['android', 'ios'],
       everyPlatform: true,
+      assets: true,
     );
 
     expect(androidOnly.entries, {
       'native:android/a.kt': '2',
       'native:ios/b.swift': '1',
-      'asset:assets/c.png': '2',
+      'asset:assets/c.png': '1',
       'package:camera': '1.0.0',
     });
     expect(everything.entries, current.entries);

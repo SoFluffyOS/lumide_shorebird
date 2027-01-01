@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io' as io;
 
 import 'package:lumide_shorebird/src/baselines/baseline.dart';
+import 'package:lumide_shorebird/src/cli/shorebird_release.dart';
 
 /// Each project's release baselines and chosen flavor, kept in the plugin's
 /// storage so they outlive the session.
@@ -50,6 +51,42 @@ class BaselineStore {
     };
     active[baseline.appId] = baseline.version;
     await _write();
+  }
+
+  /// Release [version] of [appId] as Shorebird last listed it, so what it
+  /// says about the release is known offline too.
+  ShorebirdRelease? release(String projectRoot, String appId, String version) =>
+      ShorebirdRelease.fromJson(
+        switch (_projects[projectRoot]?['releases']) {
+          final Map releases => releases['$appId@$version'],
+          _ => null,
+        },
+      );
+
+  /// Keeps [releases] as Shorebird listed them. Whether any was new or
+  /// changed.
+  Future<bool> keepReleases(
+    String projectRoot,
+    List<ShorebirdRelease> releases,
+  ) async {
+    final project = _projects.putIfAbsent(projectRoot, () => {});
+    final kept = switch (project['releases']) {
+      final Map<String, dynamic> kept => kept,
+      _ => project['releases'] = <String, dynamic>{},
+    };
+    var changed = false;
+    for (final release in releases) {
+      final key = '${release.appId}@${release.version}';
+      final json = release.toJson();
+      if (jsonEncode(kept[key]) != jsonEncode(json)) {
+        kept[key] = json;
+        changed = true;
+      }
+    }
+    if (changed) {
+      await _write();
+    }
+    return changed;
   }
 
   /// The flavor picked for [projectRoot], if any.

@@ -81,6 +81,11 @@ const flagDebugTip = 'debugTip';
 /// `shorebird patches set-track`.
 const rolloutCliVersion = '1.6.139';
 
+/// The CLI version that ships assets in patches, and the oldest Flutter a
+/// release can be made with to take them.
+const assetsCliVersion = '1.6.156';
+const assetsFlutterVersion = '3.50.2';
+
 /// The CLI version that added `shorebird patches rollback` and
 /// `rollforward`.
 const rollbackCliVersion = '1.6.120';

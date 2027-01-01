@@ -7,10 +7,20 @@ import 'package:lumide_shorebird/src/project/shorebird_project.dart';
 
 /// A project's releases on Shorebird, kept for a few minutes.
 class ReleasesService {
-  ReleasesService(this._cli, {this.maxAge = const Duration(minutes: 5)});
+  ReleasesService(
+    this._cli, {
+    this.maxAge = const Duration(minutes: 5),
+    this.onListed,
+  });
 
   final ShorebirdCli _cli;
   final Duration maxAge;
+
+  /// Called with a project's releases each time Shorebird lists them.
+  final Future<void> Function(
+    ShorebirdProject project,
+    List<ShorebirdRelease> releases,
+  )? onListed;
   final _cache = <String, (DateTime, List<ShorebirdRelease>)>{};
 
   /// The CLI version the last answer came with.
@@ -41,6 +51,7 @@ class ReleasesService {
       case ShorebirdSuccess(:final data):
         final releases = ShorebirdRelease.listFrom(data);
         _cache[key] = (DateTime.now(), releases);
+        await onListed?.call(project, releases);
         return (releases, null);
       case final ShorebirdFailure failure:
         return (null, failure);
@@ -55,6 +66,12 @@ class ReleasesService {
   /// Forgets [project]'s releases, after a release or patch.
   void forget(ShorebirdProject project) =>
       _cache.removeWhere((key, _) => key.startsWith('${project.root}|'));
+
+  /// Forgets every answer, once Shorebird itself changed.
+  void reset() {
+    _cache.clear();
+    cliVersion = null;
+  }
 
   /// The platforms of [platforms] that [releases] already has [version]
   /// released for.

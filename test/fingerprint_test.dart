@@ -144,7 +144,7 @@ void main() {
     expect(changes, isEmpty);
   });
 
-  test('native files and plugins need a release first; assets stay out',
+  test('native files, plugins and assets that changed, in that order',
       () async {
     final release = await reader().readAt('v1.2.0+5');
     project

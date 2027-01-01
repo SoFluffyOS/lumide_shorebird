@@ -5,6 +5,7 @@ import 'package:lumide_api/lumide_api.dart';
 import 'package:lumide_shorebird/src/baselines/baseline_store.dart';
 import 'package:lumide_shorebird/src/cli/shorebird_account.dart';
 import 'package:lumide_shorebird/src/cli/shorebird_cli.dart';
+import 'package:lumide_shorebird/src/cli/shorebird_release.dart';
 import 'package:lumide_shorebird/src/cli/shorebird_result.dart';
 import 'package:lumide_shorebird/src/constants.dart';
 import 'package:lumide_shorebird/src/doctor/doctor_report.dart';
@@ -33,7 +34,7 @@ class ShorebirdController {
   })  : cli = ShorebirdCli(context.shell),
         statusBar = StatusBarService(context, iconPath: iconPath),
         updates = UpdatesService(context.shell) {
-    releases = ReleasesService(cli);
+    releases = ReleasesService(cli, onListed: keepReleases);
     patches = PatchesService(cli);
     runner = ShorebirdRunner(context, cli);
     terminal = TerminalRunner(context);
@@ -79,7 +80,7 @@ class ShorebirdController {
   final _doctorTimers = <String, Timer>{};
   Timer? _updateTimer;
   final _doctorPaths = <String, Set<String>>{};
-  final _autoBaselineTried = <String, DateTime>{};
+  final _releaseTried = <String, DateTime>{};
   final _doctorsRunning = <String, Future<ShorebirdResult>>{};
   final _configPublished = <String, String>{};
   Future<void>? _discovering;
@@ -347,7 +348,7 @@ class ShorebirdController {
     project.reload();
     await _publishConfigProblems(project);
     await patchability.refresh(project, appId: appIdOf(project));
-    unawaited(_guard('finding the release', () => _autoBaseline(project)));
+    unawaited(_guard('finding the release', () => _followRelease(project)));
   }
 
   Future<void> refreshAccount() async {
@@ -358,8 +359,30 @@ class ShorebirdController {
     }
     await updateStatus();
     if (active case final project?) {
-      unawaited(_guard('finding the release', () => _autoBaseline(project)));
+      unawaited(_guard('finding the release', () => _followRelease(project)));
     }
+  }
+
+  /// Keeps what Shorebird said about [project]'s [releases], and compares
+  /// the code again when that changed: a release decides whether its patches
+  /// carry assets.
+  Future<void> keepReleases(
+    ShorebirdProject project,
+    List<ShorebirdRelease> releases,
+  ) async {
+    if (await store.keepReleases(project.root, releases)) {
+      await patchability.refresh(project, appId: appIdOf(project));
+    }
+  }
+
+  /// Asks again what the Shorebird before an update answered.
+  Future<void> shorebirdUpdated() async {
+    updates.available = null;
+    releases.reset();
+    _releaseTried.clear();
+    await cli.locate();
+    await refreshAll();
+    await updateStatus();
   }
 
   Future<void> updateStatus() async {
@@ -575,22 +598,39 @@ class ShorebirdController {
     }
   }
 
-  /// Compares [project] with its newest release when it has no baseline
-  /// yet and the repository tags that release.
-  Future<void> _autoBaseline(ShorebirdProject project) async {
+  /// Finds the release to compare [project] with when it has none yet, and
+  /// asks Shorebird whether the one it has takes assets in patches, until it
+  /// says so.
+  Future<void> _followRelease(ShorebirdProject project) async {
     final appId = appIdOf(project);
     final key = '${project.root}|$appId';
-    final tried = _autoBaselineTried[key];
+    final tried = _releaseTried[key];
     if (appId == null ||
         account == null ||
         cli.executable == null ||
-        store.active(project.root, appId) != null ||
         (tried != null &&
             DateTime.now().difference(tried) < const Duration(minutes: 10))) {
       return;
     }
-    _autoBaselineTried[key] = DateTime.now();
 
+    final baseline = store.active(project.root, appId);
+    if (baseline == null) {
+      _releaseTried[key] = DateTime.now();
+      await _autoBaseline(project, appId);
+      return;
+    }
+    final flavor = flavorOf(project);
+    final release = store.release(project.root, appId, baseline.version);
+    if (release?.supportsAssets == null &&
+        releases.cached(project, flavor: flavor) == null) {
+      _releaseTried[key] = DateTime.now();
+      await releases.list(project, flavor: flavor);
+    }
+  }
+
+  /// Compares [project] with its newest release when the repository tags
+  /// that release.
+  Future<void> _autoBaseline(ShorebirdProject project, String appId) async {
     final git = await patchability.gitFor(project);
     if (git == null) {
       return;
