@@ -86,6 +86,11 @@ const rolloutCliVersion = '1.6.139';
 const assetsCliVersion = '1.6.156';
 const assetsFlutterVersion = '3.50.2';
 
+/// The CLI version from which native changes no longer stop an iOS or macOS
+/// patch, and the one whose dry run lists the native files it leaves out.
+const nativeWarningCliVersion = '1.6.156';
+const skippedNativeCliVersion = '1.6.159';
+
 /// The CLI version that added `shorebird patches rollback` and
 /// `rollforward`.
 const rollbackCliVersion = '1.6.120';

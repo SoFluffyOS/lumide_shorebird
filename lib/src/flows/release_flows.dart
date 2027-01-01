@@ -2,6 +2,7 @@ import 'dart:io' as io;
 
 import 'package:lumide_api/lumide_api.dart';
 import 'package:lumide_shorebird/src/baselines/baseline.dart';
+import 'package:lumide_shorebird/src/cli/native_check.dart';
 import 'package:lumide_shorebird/src/cli/shorebird_flutter.dart';
 import 'package:lumide_shorebird/src/cli/shorebird_release.dart';
 import 'package:lumide_shorebird/src/cli/shorebird_result.dart';
@@ -185,8 +186,7 @@ class ReleaseFlows {
               '${switch (releaseChanges.length > 3) {
             true => ', …',
             false => '',
-          }}. Shorebird compares the builds, and stops the patch if they '
-              'changed.',
+          }}. ${_nativeChangesLine(platforms)}',
       ].join('\n\n'),
       title: pluginName,
     );
@@ -231,18 +231,19 @@ class ReleaseFlows {
     _controller.releases.forget(project);
 
     switch (result) {
-      case ShorebirdSuccess(:final data):
+      case final ShorebirdSuccess success:
+        final data = success.data;
         await _controller.store.setFlag(project.root, flagPatched);
-        final appId = project.yaml.appIdFor(profile.flavor);
-        if (!leftOut && appId != null) {
-          // Shorebird found the build the same as the release's, so the
-          // files as they are now are what the release was built from.
-          await _controller.patchability.adoptFiles(
+        if (!leftOut) {
+          await _adopt(
             project,
-            appId: appId,
-            version: release.version,
-            platforms: platforms,
-            everyPlatform: release.platforms.every(platforms.contains),
+            release,
+            profile,
+            platforms: [
+              for (final platform in platforms)
+                if (NativeCheck.of(success, platform) == NativeCheck.same)
+                  platform,
+            ],
           );
         }
         final numbers = {
@@ -281,9 +282,47 @@ class ReleaseFlows {
     }
   }
 
-  /// `shorebird patch --dry-run` per platform: Shorebird's own checks and
-  /// how much code an iOS patch shares with the release, without
-  /// publishing.
+  /// Takes [project]'s files as what [release] was built from, after a
+  /// patch or a check that left nothing out: the native ones of
+  /// [platforms], whose builds Shorebird found the same.
+  Future<void> _adopt(
+    ShorebirdProject project,
+    ShorebirdRelease release,
+    BuildProfile profile, {
+    required List<String> platforms,
+  }) async {
+    final appId = project.yaml.appIdFor(profile.flavor);
+    if (appId == null) {
+      return;
+    }
+    await _controller.patchability.adoptFiles(
+      project,
+      appId: appId,
+      version: release.version,
+      platforms: platforms,
+      everyPlatform: release.platforms.every(platforms.contains),
+    );
+  }
+
+  /// What Shorebird does with native changes in a patch for [platforms].
+  String _nativeChangesLine(List<String> platforms) {
+    final warned = [
+      for (final platform in platforms)
+        if (NativeCheck.onlyWarns(platform, _controller.releases.cliVersion))
+          platformName(platform),
+    ].join(' and ');
+    return switch (warned) {
+      '' => 'Shorebird compares the builds, and stops the patch if they '
+          'changed.',
+      _ => 'On $warned, Shorebird may not stop the patch for them. It then '
+          'goes out without them, and can crash if your Dart code needs '
+          'them. Shorebird: Check Patch says whether the build changed.',
+    };
+  }
+
+  /// `shorebird patch --dry-run` per platform: Shorebird's own checks, the
+  /// native code a patch would leave out, and how much code an iOS patch
+  /// shares with the release, without publishing.
   Future<void> checkPatch() async {
     final target = await _pickTarget(placeholder: 'Check a patch for release');
     if (target == null) {
@@ -292,6 +331,7 @@ class ReleaseFlows {
     final (:project, :release, :platforms, :profile, changes: _) = target;
 
     final lines = <String>[];
+    final same = <String>[];
     var ok = true;
     for (final platform in platforms) {
       final result = await _controller.runner.run(
@@ -308,18 +348,26 @@ class ReleaseFlows {
         ],
       );
       switch (result) {
-        case ShorebirdSuccess(:final data):
+        case final ShorebirdSuccess success:
+          final native = NativeCheck.of(success, platform);
+          switch (native) {
+            case NativeCheck.same:
+              same.add(platform);
+            case NativeCheck.changed:
+              ok = false;
+            case NativeCheck.unknown:
+              break;
+          }
           lines.add(
-            switch (data['link_percentage']) {
-              final num percent =>
-                '${platformName(platform)}: nothing blocks a patch. It shares '
-                    '${percent.toStringAsFixed(1)}% of its code with the '
-                    'release${switch (percent < 90) {
+            [
+              '${platformName(platform)}: ${_nativeCheckLine(native, success)}',
+              if (success.data['link_percentage'] case final num percent)
+                'It shares ${percent.toStringAsFixed(1)}% of its code with '
+                    'the release${switch (percent < 90) {
                   true => ', so parts of it run slower',
                   false => '',
                 }}.',
-              _ => '${platformName(platform)}: nothing blocks a patch.',
-            },
+            ].join(' '),
           );
         case ShorebirdFailure(code: 'cancelled'):
           return;
@@ -331,6 +379,9 @@ class ReleaseFlows {
           );
       }
     }
+    if (ok) {
+      await _adopt(project, release, profile, platforms: same);
+    }
     await _say(
       lines.join('\n\n'),
       type: switch (ok) {
@@ -338,6 +389,26 @@ class ReleaseFlows {
         false => MessageType.warning,
       },
     );
+  }
+
+  /// What a dry run that passed, [result], says about a patch.
+  static String _nativeCheckLine(NativeCheck native, ShorebirdSuccess result) {
+    switch (native) {
+      case NativeCheck.same:
+        return 'nothing blocks a patch.';
+      case NativeCheck.unknown:
+        return "nothing blocks a patch, but this Shorebird doesn't say "
+            'whether native code changed. $skippedNativeCliVersion or later '
+            'does: run Shorebird: Update.';
+      case NativeCheck.changed:
+        final files = NativeCheck.skippedFiles(result);
+        return 'native code changed since the release, and a patch goes out '
+            'without it: ${files.take(3).join(', ')}'
+            '${switch (files.length > 3) {
+          true => ', …',
+          false => '',
+        }}. If your Dart code needs it, release a new version.';
+    }
   }
 
   /// The project, release, platforms and build a patch is for, and what

@@ -4,6 +4,7 @@ library;
 export 'src/baselines/baseline.dart';
 export 'src/baselines/baseline_store.dart';
 export 'src/cli/android_sdk.dart';
+export 'src/cli/native_check.dart';
 export 'src/cli/shorebird_account.dart';
 export 'src/cli/shorebird_cli.dart';
 export 'src/cli/shorebird_flutter.dart';
